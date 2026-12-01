@@ -358,6 +358,8 @@ class BreakCycleTest {
         app.preferences.save(UserPreferences(onboarded = false, reducedMotion = true))
         app.preferences.markPermissionSetupReviewed(false)
         scenario = ActivityScenario.launch(MainActivity::class.java)
+        expect("Welcome to your little clearing")
+        compose.onNodeWithText("Get started").performScrollTo().performClick()
         expect("Set up your companion")
         compose.onNodeWithText("Continue without floating window").performScrollTo().performClick()
         expect("Hello, dreamer")
@@ -454,6 +456,8 @@ class BreakCycleTest {
         await { !FloatingCompanionService.status.value.visible }
         assertNull(app.database.dao().currentFocus())
         clickWindow("Snooze 5 min")
+        await { nativeText("Are you sure?") }
+        clickWindow("Yes, snooze 5 min")
         await { runBlocking { app.database.dao().currentBreak()?.snoozeCount == 1 } }
         await { nativeText("Five more minutes") && nativeText(goal.title) }
         val snoozed = app.database.dao().currentBreak()!!

@@ -21,7 +21,7 @@ object FocusTimerNotifications {
             .setData("kin-focus://${value.id}/${android.net.Uri.encode(token(value))}/$op".toUri())
             .putExtra("focusId", value.id).putExtra("token", token(value)).putExtra("operation", op),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        return NotificationCompat.Builder(context, "kin_break_timer").setSmallIcon(R.drawable.ic_kin)
+        return NotificationCompat.Builder(context, "kin_break_timer").setSmallIcon(R.drawable.ic_kin_notification)
             .setContentTitle("KIN focus timer").setContentText("${if (!value.running) "Paused" else BreakNotifications.format(remaining)} · ${value.taskTitle}")
             .setContentIntent(open).setOngoing(true).setSilent(true).setOnlyAlertOnce(true)
             .addAction(0, if (value.running) "Pause focus" else "Resume focus", action(if (value.running) "PAUSE" else "RESUME"))

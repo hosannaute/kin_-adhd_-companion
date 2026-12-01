@@ -176,8 +176,8 @@ class FloatingCompanionService : Service(), LifecycleOwner, SavedStateRegistryOw
                     val label = runCatching {
                         packageManager.getApplicationLabel(packageManager.getApplicationInfo(triggeredPkg, 0)).toString()
                     }.getOrDefault("")
-                    val prefix = if (label.isNotBlank()) "You've been scrolling in $label for more than ${options.thresholdMinutes} min."
-                        else "You've been scrolling for more than ${options.thresholdMinutes} min."
+                    val prefix = if (label.isNotBlank()) "You've spent over ${options.thresholdMinutes} min in $label."
+                        else "You've been in this app for over ${options.thresholdMinutes} min."
                     bubble = "$prefix Still taking a break, or ready for a small step?"
                     expanded = true
                     root?.post { constrainPosition() }
@@ -197,7 +197,7 @@ class FloatingCompanionService : Service(), LifecycleOwner, SavedStateRegistryOw
     private fun openGoals() {
         acknowledge(10, "One tiny step is enough.")
         try {
-            startActivity(Intent(this, MainActivity::class.java).putExtra("route", "tasks")
+            startActivity(Intent(this, MainActivity::class.java).putExtra("route", "world")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         } catch (_: ActivityNotFoundException) { bubble = "Open KIN to return to your goals." }
     }
@@ -231,7 +231,7 @@ class FloatingCompanionService : Service(), LifecycleOwner, SavedStateRegistryOw
         val open = PendingIntent.getActivity(this, 50, Intent(this, MainActivity::class.java)
             .setAction("app.kin.OPEN_FLOATING_CONTROLS").putExtra("route", "more"),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return NotificationCompat.Builder(this, "kin_floating").setSmallIcon(R.drawable.ic_kin)
+        return NotificationCompat.Builder(this, "kin_floating").setSmallIcon(R.drawable.ic_kin_notification)
             .setContentTitle("KIN is keeping you company").setContentText("Tap to open KIN. Pause or stop anytime.")
             .setContentIntent(open).setOngoing(true).setSilent(true)
             .addAction(0, "Pause 15 min", action(PAUSE, 51)).addAction(0, "Stop", action(STOP, 52)).build()

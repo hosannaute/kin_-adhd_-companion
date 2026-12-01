@@ -48,7 +48,7 @@ object BreakNotifications {
             "DUE" -> "Break over · ${value.taskTitle}"
             else -> "Preparing your break timer"
         }
-        val builder = NotificationCompat.Builder(context, "kin_break_timer").setSmallIcon(R.drawable.ic_kin)
+        val builder = NotificationCompat.Builder(context, "kin_break_timer").setSmallIcon(R.drawable.ic_kin_notification)
             .setContentTitle("KIN break timer").setContentText(text).setOngoing(true).setSilent(true).setOnlyAlertOnce(true)
         if (value != null) {
             builder.setContentIntent(open(context, value, false))
@@ -60,7 +60,8 @@ object BreakNotifications {
                     if (AlertPolicy.canSnooze(value.snoozeCount,pref.snoozeLimit)) builder.addAction(0, "Snooze ${pref.snoozeMinutes} min", action(context, value, "SNOOZE",pref.snoozeMinutes))
                 }
             }
-            builder.addAction(0, "Stop break", action(context, value, "STOP"))
+            val stopOp = if (value.phase == "DUE") "STOP_DUE" else "STOP"
+            builder.addAction(0, "Stop break", action(context, value, stopOp))
         }
         return builder.build()
     }
@@ -78,7 +79,7 @@ object BreakNotifications {
             .addAction(0, "Start task", open(app, value, true))
         if (AlertPolicy.canSnooze(value.snoozeCount, pref.snoozeLimit))
             builder.addAction(0, "Snooze ${pref.snoozeMinutes} min", action(app, value, "SNOOZE",pref.snoozeMinutes))
-        val notification = builder.addAction(0, "Stop break", action(app, value, "STOP")).build()
+        val notification = builder.addAction(0, "Stop break", action(app, value, "STOP_DUE")).build()
         try { NotificationManagerCompat.from(app).notify(tag(value.id), DUE_ID, notification) } catch (_: SecurityException) { }
     }
     suspend fun snoozed(context: Context, value: BreakSession) {
@@ -90,7 +91,7 @@ object BreakNotifications {
         if (saved?.phase != "RUNNING" || saved.revision != value.revision || app.breaks.remaining(saved) <= 0) return
         val message = BreakPolicy.message(value.taskTitle, value.goalTitle, value.snoozeCount, pref.reminderStyle)
         try { NotificationManagerCompat.from(context).notify(tag(value.id), DUE_ID,
-            NotificationCompat.Builder(context, "kin_break_timer").setSmallIcon(R.drawable.ic_kin)
+            NotificationCompat.Builder(context, "kin_break_timer").setSmallIcon(R.drawable.ic_kin_notification)
                 .setContentTitle(if (value.remainingMillis / 60_000 == 5L) "Five more minutes" else "${value.remainingMillis / 60_000} more minutes").setContentText(message).setStyle(NotificationCompat.BigTextStyle().bigText(message))
                 .setContentIntent(open(context, value, false)).setAutoCancel(true).setSilent(true).build())
         } catch (_: SecurityException) { }
@@ -106,7 +107,7 @@ class BreakActionReceiver : BroadcastReceiver() {
         val operation = intent.getStringExtra("operation") ?: return
         val minutes=intent.getIntExtra("snoozeMinutes",5)
         if (operation=="SNOOZE" && minutes !in listOf(5,10,15)) return
-        if (id <= 0 || revision < 0 || operation !in listOf("PAUSE", "RESUME", "SNOOZE", "STOP")) return
+        if (id <= 0 || revision < 0 || operation !in listOf("PAUSE", "RESUME", "SNOOZE", "STOP", "STOP_DUE")) return
         WorkManager.getInstance(context).enqueueUniqueWork("break-action:$id:$revision", ExistingWorkPolicy.KEEP,
             OneTimeWorkRequestBuilder<BreakActionWorker>().setInputData(workDataOf("breakId" to id, "revision" to revision, "operation" to operation, "snoozeMinutes" to minutes)).build())
     }
@@ -120,6 +121,7 @@ class BreakActionWorker(context: Context, parameters: WorkerParameters) : Corout
             "RESUME" -> app.breaks.resume(id, revision)
             "SNOOZE" -> inputData.getInt("snoozeMinutes",5).takeIf { it in listOf(5,10,15) }?.let { app.breaks.snooze(id, revision,it) } ?: false
             "STOP" -> app.breaks.stop(id, revision)
+            "STOP_DUE" -> app.breaks.stop(id, revision, penalizeXp = true)
             else -> false
         }
         if (changed && inputData.getString("operation") == "SNOOZE") app.database.dao().breakSession(id)?.let { BreakNotifications.snoozed(app, it) }

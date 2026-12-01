@@ -9,9 +9,15 @@ import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.*
 import android.widget.FrameLayout
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.*
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.*
 import androidx.savedstate.*
@@ -185,12 +191,20 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             .coerceAtMost((metrics.widthPixels - 16 * metrics.density).toInt()).coerceAtLeast(1)
         return width to ((64 + 32 * (scale - 1)) * metrics.density).toInt()
     }
+    private fun isFullScreenModal(): Boolean =
+        completedFocus != null || (expanded && current != null && (current?.phase == "DUE" || acknowledgment))
+
     private fun show() {
         if (SystemClock.elapsedRealtime() < retryAfter) return
         val settings = pref ?: return
         val metrics = screen()
         val (compactWidth, icon) = compactSize(metrics)
-        val width = if (expanded) minOf(metrics.widthPixels - (16 * metrics.density).toInt(), (332 * metrics.density).toInt()) else compactWidth
+        val fullModal = isFullScreenModal()
+        val width = when {
+            fullModal -> WindowManager.LayoutParams.MATCH_PARENT
+            expanded -> minOf(metrics.widthPixels - (16 * metrics.density).toInt(), (332 * metrics.density).toInt())
+            else -> compactWidth
+        }
         val margin = (32 * metrics.density).toInt()
         val maxHeight = (metrics.heightPixels / metrics.density - 72).coerceAtLeast(180f)
         if (root == null) root = object : FrameLayout(this) {
@@ -198,7 +212,7 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             // Observe it at dispatch; actual clicks remain with Compose and the other app.
             override fun dispatchTouchEvent(event: MotionEvent): Boolean {
                 if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-                    if (expanded && completedFocus == null) collapse()
+                    if (expanded && !isFullScreenModal()) collapse()
                     return false
                 }
                 return super.dispatchTouchEvent(event)
@@ -211,55 +225,81 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 setContent { KinTheme(pref?.darkMode ?: settings.darkMode) {
                     val rest = current; val work = focus; val done = completedFocus; val preference = pref ?: settings
                     if (done != null) {
-                        FocusCompletionOverlayPanel(
-                            session = done,
-                            companionName = preference.name,
-                            stage = stage,
-                            reducedMotion = preference.reducedMotion,
-                            maxHeight = maxHeight,
-                            onBreak = {
-                                scope.launch {
-                                    TimerAlerts.cancelFocus(app, done.id)
-                                    val open = Intent(this@BreakTimerService, ReminderActivity::class.java)
-                                        .putExtra("route", "focus")
-                                        .putExtra("completedFocusId", done.id)
-                                        .putExtra("chooseBreakAfterFocus", true)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                                    runCatching { startActivity(open) }
-                                    hide()
-                                    stopSelf(lastStartId)
-                                }
-                            },
-                            onStop = {
-                                scope.launch {
-                                    app.completions.dismiss(done.id)
-                                    TimerAlerts.cancelFocus(app, done.id)
-                                    completedFocus = null
-                                    hide()
-                                    stopSelf(lastStartId)
-                                }
+                        androidx.compose.foundation.layout.Box(
+                            androidx.compose.ui.Modifier
+                                .fillMaxSize()
+                                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.54f))
+                                .padding(horizontal = 16.dp, vertical = 24.dp),
+                            contentAlignment = androidx.compose.ui.Alignment.Center
+                        ) {
+                            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.widthIn(max = 344.dp)) {
+                                FocusCompletionOverlayPanel(
+                                    session = done,
+                                    companionName = preference.name,
+                                    stage = stage,
+                                    reducedMotion = preference.reducedMotion,
+                                    maxHeight = maxHeight,
+                                    onBreak = {
+                                        scope.launch {
+                                            TimerAlerts.cancelFocus(app, done.id)
+                                            val open = Intent(this@BreakTimerService, ReminderActivity::class.java)
+                                                .putExtra("route", "focus")
+                                                .putExtra("completedFocusId", done.id)
+                                                .putExtra("chooseBreakAfterFocus", true)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                                            runCatching { startActivity(open) }
+                                            hide()
+                                            stopSelf(lastStartId)
+                                        }
+                                    },
+                                    onStop = {
+                                        scope.launch {
+                                            app.completions.dismiss(done.id)
+                                            TimerAlerts.cancelFocus(app, done.id)
+                                            completedFocus = null
+                                            hide()
+                                            stopSelf(lastStartId)
+                                        }
+                                    }
+                                )
                             }
-                        )
+                        }
                     } else if (!expanded) TimerBubble(work != null, rest?.phase == "PAUSED" || work?.running == false,
                         rest?.phase == "DUE", remaining, stage,
                         onTap = { expanded = true; layoutKey = ""; scope.launch { tick() } }, onDrag = ::drag, onDrop = ::dock,
                         widthDp = compactWidth / metrics.density, heightDp = icon / metrics.density)
                     else if (rest != null && (rest.phase == "DUE" || acknowledgment)) {
-                        androidx.compose.foundation.layout.Column {
-                            androidx.compose.material3.TextButton(onClick = { collapse() }) { androidx.compose.material3.Text("Collapse") }
-                            BreakPromptPanel(rest, preference, stage, acknowledgment, maxHeight - 48,
-                                onStart = { openBreak(rest) }, onSnooze = { scope.launch {
-                                    if (app.breaks.snooze(rest.id, rest.revision)) app.database.dao().breakSession(rest.id)?.let { BreakNotifications.snoozed(app, it) }; tick()
-                                } }, onStop = { scope.launch { app.breaks.stop(rest.id, rest.revision, penalizeXp = true); tick() } })
+                        androidx.compose.foundation.layout.Box(
+                            androidx.compose.ui.Modifier
+                                .fillMaxSize()
+                                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.54f))
+                                .padding(horizontal = 16.dp, vertical = 24.dp),
+                            contentAlignment = androidx.compose.ui.Alignment.Center
+                        ) {
+                            androidx.compose.foundation.layout.Column(
+                                androidx.compose.ui.Modifier.widthIn(max = 344.dp),
+                                horizontalAlignment = androidx.compose.ui.Alignment.End
+                            ) {
+                                androidx.compose.material3.FilledTonalButton(
+                                    onClick = { collapse() },
+                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                ) { androidx.compose.material3.Text("Collapse") }
+                                androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(8.dp))
+                                BreakPromptPanel(rest, preference, stage, acknowledgment, maxHeight - 64,
+                                    onStart = { openBreak(rest) }, onSnooze = { scope.launch {
+                                        if (app.breaks.snooze(rest.id, rest.revision)) app.database.dao().breakSession(rest.id)?.let { BreakNotifications.snoozed(app, it) }; tick()
+                                    } }, onStop = { scope.launch { app.breaks.stop(rest.id, rest.revision, penalizeXp = true); tick() } })
+                            }
                         }
                     } else if (rest != null || work != null) TimerControls(work != null,
                         rest?.phase == "PAUSED" || work?.running == false, rest?.taskTitle ?: work!!.taskTitle, remaining, maxHeight,
                         focusDurationMillis = work?.durationMillis ?: 0L,
+                        companionName = preference.name,
                         onCollapse = { collapse() }, onPause = { scope.launch {
                             if (rest != null) { if (rest.phase == "PAUSED") app.breaks.resume(rest.id, rest.revision) else app.breaks.pause(rest.id, rest.revision) }
                             else if (work != null) { if (work.running) app.repository.pauseFocus(work.id) else app.repository.resumeFocus(work.id) }; tick()
                         } }, onStart = { rest?.let { openBreak(it) } }, onStop = { scope.launch {
-                            if (rest != null) app.breaks.stop(rest.id, rest.revision) else if (work != null) app.repository.stopFocus(work.id); tick()
+                            if (rest != null) app.breaks.stop(rest.id, rest.revision, penalizeXp = true) else if (work != null) app.repository.stopFocus(work.id); tick()
                         } })
                 } }
             })
@@ -267,17 +307,28 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         if (attached && root?.isAttachedToWindow != true) {
             try { root?.let { windows.removeViewImmediate(it) } } catch (_: RuntimeException) { }
             attached = false; layoutKey = ""; BreakPromptVisibility.release("break-service") }
-        val height = if (expanded) WindowManager.LayoutParams.WRAP_CONTENT else icon
-        val key = "$expanded:${metrics.widthPixels}:${metrics.heightPixels}:${options.dockRight}:${options.verticalFraction}"
+        val height = when {
+            fullModal -> WindowManager.LayoutParams.MATCH_PARENT
+            expanded -> WindowManager.LayoutParams.WRAP_CONTENT
+            else -> icon
+        }
+        val key = "$fullModal:$expanded:${metrics.widthPixels}:${metrics.heightPixels}:${options.dockRight}:${options.verticalFraction}"
+        val flags = if (fullModal) {
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+        } else {
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+        }
         @Suppress("RtlHardcoded")
         val layout = WindowManager.LayoutParams(width, height, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
-            PixelFormat.TRANSLUCENT).apply {
-                gravity = Gravity.TOP or Gravity.LEFT
-                x = if (expanded) ((metrics.widthPixels - width) / 2).coerceAtLeast(0) else BubblePosition.x(options.dockRight, metrics.widthPixels, width)
-                val expectedHeight = if (expanded) root?.height?.takeIf { it > icon } ?: (360 * metrics.density).toInt() else icon
-                y = if (completedFocus != null) ((metrics.heightPixels - expectedHeight) / 2).coerceAtLeast(margin)
-                    else BubblePosition.y(options.verticalFraction, metrics.heightPixels, expectedHeight, margin)
+            flags, PixelFormat.TRANSLUCENT).apply {
+                if (fullModal) {
+                    gravity = Gravity.CENTER
+                } else {
+                    gravity = Gravity.TOP or Gravity.LEFT
+                    x = if (expanded) ((metrics.widthPixels - width) / 2).coerceAtLeast(0) else BubblePosition.x(options.dockRight, metrics.widthPixels, width)
+                    val expectedHeight = if (expanded) root?.height?.takeIf { it > icon } ?: (360 * metrics.density).toInt() else icon
+                    y = BubblePosition.y(options.verticalFraction, metrics.heightPixels, expectedHeight, margin)
+                }
             }
         try {
             if (!attached) { windows.addView(root, layout); params = layout; attached = true; layoutKey = key; BreakPromptVisibility.acquire("break-service") }
@@ -297,7 +348,7 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         try { windows.updateViewLayout(root, layout) } catch (_: RuntimeException) { hide() }
     }
     private fun constrain() {
-        if (!attached || dragging) return
+        if (!attached || dragging || isFullScreenModal()) return
         val view = root ?: return; val layout = params ?: return; val metrics = screen()
         val y = BubblePosition.y(options.verticalFraction, metrics.heightPixels, view.height, (32 * metrics.density).toInt())
         if (layout.y != y) {

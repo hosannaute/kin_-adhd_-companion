@@ -39,7 +39,16 @@ object BackupCodec {
                 "reminderStyle" to p.reminderStyle.name,"snoozeMinutes" to p.snoozeMinutes,"snoozeLimit" to p.snoozeLimit),
             "timer" to obj("dockRight" to t.dockRight,"verticalFraction" to t.verticalFraction.toDouble(),"breakMinutes" to t.breakMinutes,
                 "focusMinutes" to t.focusMinutes,"taskId" to t.taskId,"goalId" to t.goalId),
-            "companionMode" to obj("selectedApps" to JSONArray(c.selectedApps.sorted()),"thresholdMinutes" to c.thresholdMinutes,"x" to c.x,"y" to c.y),
+            "companionMode" to obj(
+                "selectedApps" to JSONArray(c.selectedApps.sorted()),
+                "thresholdMinutes" to c.thresholdMinutes,
+                "x" to c.x,
+                "y" to c.y,
+                "scrollDetectionEnabled" to c.scrollDetectionEnabled,
+                "scrollThresholdMinutes" to c.scrollThresholdMinutes,
+                "scrollAllApps" to c.scrollAllApps,
+                "scrollExcludedApps" to JSONArray(c.scrollExcludedApps.sorted())
+            ),
             "xp" to v.companion.xp,
             "tasks" to array(v.tasks,budget) { x -> obj("id" to x.id,"title" to x.title,"description" to x.description,"category" to x.category,
                 "scheduledAt" to x.scheduledAt,"minutes" to x.minutes,"priority" to x.priority,"reminder" to x.reminder,"goalId" to x.goalId,
@@ -75,7 +84,25 @@ object BackupCodec {
             require(root.i("version")==1) { "This backup version is not supported by this KIN build." }
             val p=root.getJSONObject("preferences"); val t=root.getJSONObject("timer"); val c=root.getJSONObject("companionMode")
             val apps=c.getJSONArray("selectedApps"); require(apps.length()<=1_000)
-            val mode=CompanionModeOptions(false,(0 until apps.length()).map { val item=apps.get(it); require(item is String);item }.toSet(),c.i("thresholdMinutes"),c.i("x"),c.i("y"))
+            val excludedArray = c.optJSONArray("scrollExcludedApps")
+            val excluded = if (excludedArray != null) {
+                require(excludedArray.length() <= 1_000)
+                (0 until excludedArray.length()).map { val item = excludedArray.get(it); require(item is String); item }.toSet()
+            } else emptySet()
+            val scrollEnabled = if (c.has("scrollDetectionEnabled")) c.b("scrollDetectionEnabled") else true
+            val scrollThreshold = if (c.has("scrollThresholdMinutes")) c.i("scrollThresholdMinutes") else 10
+            val scrollAll = if (c.has("scrollAllApps")) c.b("scrollAllApps") else true
+            val mode=CompanionModeOptions(
+                monitorUsage = false,
+                selectedApps = (0 until apps.length()).map { val item=apps.get(it); require(item is String);item }.toSet(),
+                thresholdMinutes = c.i("thresholdMinutes"),
+                x = c.i("x"),
+                y = c.i("y"),
+                scrollDetectionEnabled = scrollEnabled,
+                scrollThresholdMinutes = scrollThreshold,
+                scrollAllApps = scrollAll,
+                scrollExcludedApps = excluded
+            )
             val pref=UserPreferences(p.b("onboarded"),p.s("name"),p.b("reducedMotion"),p.b("darkMode"),p.b("reminders"),p.i("quietStart"),p.i("quietEnd"),
                 AlertMode.valueOf(p.s("alertMode")),ReminderStyle.valueOf(p.s("reminderStyle")),p.i("snoozeMinutes"),p.i("snoozeLimit"))
             val timer=TimerOptions(t.b("dockRight"),(t.get("verticalFraction") as Number).toFloat(),t.i("breakMinutes"),t.i("focusMinutes"),t.n("taskId"),t.n("goalId"))
@@ -103,7 +130,8 @@ object BackupCodec {
         val budget=Budget()
         val p=v.preferences; require(p.name.isNotBlank() && p.name.length<=32 && p.quietStart in 0..23 && p.quietEnd in 0..23 && p.snoozeMinutes in listOf(5,10,15) && p.snoozeLimit in listOf(0,1,3))
         val t=v.timer; require(t.verticalFraction.isFinite() && t.verticalFraction in 0f..1f && t.breakMinutes in 1..180 && t.focusMinutes in 1..180 && t.taskId>=0 && t.goalId>=0)
-        val c=v.companionMode; require(c.thresholdMinutes in 1..180 && c.selectedApps.size<=1_000 && c.selectedApps.all { it.length in 1..255 && it.matches(Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)*")) })
+        val pkgRegex = Regex("[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)*")
+        val c=v.companionMode; require(c.thresholdMinutes in 1..180 && c.scrollThresholdMinutes in 1..180 && c.selectedApps.size<=1_000 && c.scrollExcludedApps.size<=1_000 && c.selectedApps.all { it.length in 1..255 && it.matches(pkgRegex) } && c.scrollExcludedApps.all { it.length in 1..255 && it.matches(pkgRegex) })
         v.tasks.forEach { x ->
             text(x.title,true);text(x.description);text(x.category);time(x.scheduledAt);time(x.repeatAnchorAt)
             require(x.minutes in 1..1440 && x.priority in 0..2 && x.snoozeCount>=0 && x.repeatAnchorDay in 0..31 && !(x.completed && x.skipped))

@@ -2,9 +2,11 @@ package app.kin.ui
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -35,10 +37,13 @@ fun FloatingSettings(vm: KinViewModel) {
     var usageAllowed by remember { mutableStateOf(UsageAccess.granted(context)) }
     var accessibilityAllowed by remember { mutableStateOf(ScrollDetectorService.isEnabled(context)) }
     var apps by remember { mutableStateOf<List<LaunchableApp>>(emptyList()) }
-    var search by rememberSaveable { mutableStateOf("") }
     var threshold by rememberSaveable { mutableStateOf("") }
     var scrollThresholdInput by rememberSaveable { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
+    var showScrollDisclosure by remember { mutableStateOf(false) }
+    var showAppPickerFor by remember { mutableStateOf<String?>(null) } // "monitored" or "excluded"
+    var usageFallbackOpen by rememberSaveable { mutableStateOf(false) }
+
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
@@ -56,6 +61,8 @@ fun FloatingSettings(vm: KinViewModel) {
         try { context.startActivity(intent) } catch (_: RuntimeException) { notice = "Android couldn't open this permission screen. Use your device's app settings for KIN." }
     }
 
+    val appLabelMap = remember(apps) { apps.associate { it.packageName to it.label } }
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SoftCard {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -63,7 +70,7 @@ fun FloatingSettings(vm: KinViewModel) {
                 StatusPill(if (accessibilityAllowed && options.scrollDetectionEnabled) "Active" else "Off", active = accessibilityAllowed && options.scrollDetectionEnabled)
             }
             Text(
-                "Detects continuous scrolling offline and pops up a gentle window when you've been scrolling past your limit (for example, more than 10 minutes). KIN never reads screen text, messages, or passwords.",
+                "Detects continuous scrolling offline and pops up a gentle window when you've been scrolling past your limit. Watching a 2–4 min video or typing a comment won't wipe your timer.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -73,14 +80,25 @@ fun FloatingSettings(vm: KinViewModel) {
                 color = MaterialTheme.colorScheme.primary
             )
             if (!accessibilityAllowed) {
-                Button(onClick = { settings(ScrollDetectorService.settingsIntent()) }, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = { showScrollDisclosure = true }, modifier = Modifier.fillMaxWidth()) {
                     Icon(Icons.Outlined.TouchApp, null, Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Enable Auto Scroll Detection")
                 }
             } else {
-                OutlinedButton(onClick = { settings(ScrollDetectorService.settingsIntent()) }) {
-                    Text("Accessibility settings")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { settings(ScrollDetectorService.settingsIntent()) }) {
+                        Text("Accessibility settings")
+                    }
+                    FilledTonalButton(
+                        onClick = {
+                            if (!ScrollDetectorService.preview()) {
+                                notice = "Auto scroll detection is connecting. Toggle it on in Accessibility settings if needed."
+                            }
+                        }
+                    ) {
+                        Text("Test popup")
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -93,10 +111,43 @@ fun FloatingSettings(vm: KinViewModel) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
                     Text("Detect across all apps", fontWeight = FontWeight.SemiBold)
-                    Text("Turn off to monitor only the specific apps you select below.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        if (options.scrollAllApps) "Monitoring all apps except excluded reading/work apps."
+                        else "Monitoring only the specific apps you choose below.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 Switch(options.scrollAllApps, { all -> vm.action { vm.app.companionMode.scrollAllApps(all) } })
             }
+
+            if (options.scrollAllApps) {
+                if (options.scrollExcludedApps.isNotEmpty()) {
+                    Text("Excluded apps (tap to re-enable)", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        options.scrollExcludedApps.sorted().forEach { pkg ->
+                            InputChip(
+                                selected = false,
+                                onClick = { vm.action { vm.app.companionMode.excludeScrollApp(pkg, false) } },
+                                label = { Text(appLabelMap[pkg] ?: pkg.substringAfterLast('.')) },
+                                trailingIcon = { Icon(Icons.Outlined.Close, "Re-enable alerts", Modifier.size(16.dp)) }
+                            )
+                        }
+                    }
+                }
+                OutlinedButton(onClick = { showAppPickerFor = "excluded" }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.VisibilityOff, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (options.scrollExcludedApps.isEmpty()) "Exclude reading or work apps" else "Manage excluded apps (${options.scrollExcludedApps.size})")
+                }
+            } else {
+                OutlinedButton(onClick = { showAppPickerFor = "monitored" }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.Apps, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(if (options.selectedApps.isEmpty()) "Choose apps to monitor" else "Monitored apps (${options.selectedApps.size} selected)")
+                }
+            }
+
             Text("Alert after scrolling for (${options.scrollThresholdMinutes} min)", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 listOf(5, 10, 15, 20, 30).forEach { mins ->
@@ -124,18 +175,6 @@ fun FloatingSettings(vm: KinViewModel) {
                     enabled = scrollThresholdInput.toIntOrNull()?.let { it in 1..180 } == true
                 ) { Text("Save") }
             }
-            if (accessibilityAllowed) {
-                FilledTonalButton(
-                    onClick = {
-                        if (!ScrollDetectorService.preview()) {
-                            notice = "Auto scroll detection is connecting. Toggle it on in Accessibility settings if needed."
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Test scroll alert window")
-                }
-            }
         }
 
         SoftCard {
@@ -143,7 +182,7 @@ fun FloatingSettings(vm: KinViewModel) {
                 Text("Floating companion", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 StatusPill(if (status.running) "Running" else "Off", active = status.running)
             }
-            Text("Keep your companion nearby in other apps. Drag the creature to move it, or tap it for a small check-in. Quiet hours hide it. You can stop it anytime.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("Keep your companion nearby in other apps. Drag the creature to move it, or tap it for a small check-in. Quiet hours hide it.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(status.message, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
             if (!overlayAllowed) {
                 Text("Optional: allow display over other apps. Denying this leaves all core features available.", style = MaterialTheme.typography.bodySmall)
@@ -153,41 +192,147 @@ fun FloatingSettings(vm: KinViewModel) {
                 Button(onClick = { FloatingCompanionService.start(context) }, enabled = overlayAllowed) {
                     Text(if (status.running) "Resume floating mode" else "Start floating companion")
                 }
+                if (status.running) OutlinedButton(onClick = { FloatingCompanionService.stop(context) }) { Text("Stop") }
             }
-            if (status.running) OutlinedButton(onClick = { FloatingCompanionService.stop(context) }) { Text("Stop floating companion") }
-            Text("Android uses a foreground-service notification with Pause and Stop controls. Allow notifications above to show it in the drawer. After Android stops the service or your phone restarts, start it here again.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            HorizontalDivider()
-            Text("Gentle app-time reminders", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            Text("Optional usage access lets KIN measure foreground time in apps you select below. All processing stays on this device; no usage history is saved or uploaded.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (!usageAllowed) OutlinedButton(onClick = { settings(UsageAccess.settingsIntent()) }) { Text("Choose usage access for KIN") }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Switch(options.monitorUsage, { enabled -> vm.action { vm.app.companionMode.monitoring(enabled) } }, enabled = usageAllowed || options.monitorUsage)
-                Text(" App-time reminders${if (!usageAllowed) " · permission off" else ""}")
-            }
-            OutlinedTextField(
-                threshold,
-                { threshold = it.filter(Char::isDigit).take(3) },
-                label = { Text("Minutes before a check-in (1–180)") },
-                placeholder = { Text(options.thresholdMinutes.toString()) },
-                singleLine = true
-            )
-            TextButton(
-                onClick = { vm.action { vm.app.companionMode.threshold(threshold.toInt()) }; threshold = "" },
-                enabled = threshold.toIntOrNull()?.let { it in 1..180 } == true
-            ) { Text("Save threshold") }
-            Text("Current threshold: ${options.thresholdMinutes} minutes. App time resets when you switch apps or lock the screen. Check-ins are limited to one per 10 minutes; Taking a break snoozes them for 10 minutes.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedTextField(search, { search = it }, label = { Text("Find an app to select") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            Text("${options.selectedApps.size} apps selected", style = MaterialTheme.typography.labelMedium)
-            Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
-                apps.filter { it.label.contains(search, true) || it.packageName.contains(search, true) }.forEach { app ->
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(app.packageName in options.selectedApps, { selected -> vm.action { vm.app.companionMode.select(app.packageName, selected) } })
-                        Text(app.label, Modifier.weight(1f))
-                    }
+            HorizontalDivider(color = KinPalette.current.cardBorder.copy(alpha = 0.6f))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { usageFallbackOpen = !usageFallbackOpen }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("App-time fallback (Usage Access)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (options.monitorUsage && usageAllowed) "On · ${options.thresholdMinutes} min · ${options.selectedApps.size} apps"
+                        else "Optional fallback if you prefer not to use Accessibility scroll detection",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                if (apps.isEmpty()) Text("No launchable apps found on this device.")
+                Icon(if (usageFallbackOpen) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore, null)
+            }
+            if (usageFallbackOpen) {
+                Text("Measures foreground time in apps you choose without Accessibility. All processing stays on this device; no history is saved or uploaded.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (!usageAllowed) OutlinedButton(onClick = { settings(UsageAccess.settingsIntent()) }) { Text("Choose usage access for KIN") }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("App-time reminders${if (!usageAllowed) " · permission off" else ""}", fontWeight = FontWeight.Medium)
+                    }
+                    Switch(options.monitorUsage, { enabled -> vm.action { vm.app.companionMode.monitoring(enabled) } }, enabled = usageAllowed || options.monitorUsage)
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        threshold,
+                        { threshold = it.filter(Char::isDigit).take(3) },
+                        modifier = Modifier.weight(1f),
+                        label = { Text("Minutes before check-in (1–180)") },
+                        placeholder = { Text(options.thresholdMinutes.toString()) },
+                        singleLine = true
+                    )
+                    TextButton(
+                        onClick = { vm.action { vm.app.companionMode.threshold(threshold.toInt()) }; threshold = "" },
+                        enabled = threshold.toIntOrNull()?.let { it in 1..180 } == true
+                    ) { Text("Save") }
+                }
+                OutlinedButton(onClick = { showAppPickerFor = "monitored" }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Outlined.Apps, null, Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Choose selected apps (${options.selectedApps.size})")
+                }
             }
             notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
     }
+
+    if (showScrollDisclosure) {
+        ScrollAccessibilityDisclosureDialog(
+            onDismiss = { showScrollDisclosure = false },
+            onOpenAccessibility = {
+                showScrollDisclosure = false
+                settings(ScrollDetectorService.settingsIntent())
+            },
+            onOpenAppInfo = {
+                showScrollDisclosure = false
+                settings(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
+            }
+        )
+    }
+
+    showAppPickerFor?.let { mode ->
+        val isExcluded = mode == "excluded"
+        AppSelectionDialog(
+            title = if (isExcluded) "Exclude apps from scroll alerts" else "Choose apps to monitor",
+            subtitle = if (isExcluded) "Selected apps won't trigger automatic scroll check-ins."
+                else "KIN will monitor continuous scrolling (and app-time fallback) in these apps.",
+            apps = apps,
+            selectedPackages = if (isExcluded) options.scrollExcludedApps else options.selectedApps,
+            onToggle = { pkg, checked ->
+                vm.action {
+                    if (isExcluded) vm.app.companionMode.excludeScrollApp(pkg, checked)
+                    else vm.app.companionMode.select(pkg, checked)
+                }
+            },
+            onDismiss = { showAppPickerFor = null }
+        )
+    }
+}
+
+@Composable
+private fun AppSelectionDialog(
+    title: String,
+    subtitle: String,
+    apps: List<LaunchableApp>,
+    selectedPackages: Set<String>,
+    onToggle: (String, Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var search by rememberSaveable { mutableStateOf("") }
+    val filtered = remember(apps, search, selectedPackages) {
+        apps.filter { it.label.contains(search, true) || it.packageName.contains(search, true) }
+            .sortedWith(compareByDescending<LaunchableApp> { it.packageName in selectedPackages }.thenBy { it.label.lowercase() })
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title, fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    label = { Text("Search installed apps") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("${selectedPackages.size} selected", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                if (filtered.isEmpty()) {
+                    Text("No matching apps found.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
+                        items(filtered, key = { it.packageName }) { app ->
+                            val checked = app.packageName in selectedPackages
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onToggle(app.packageName, !checked) }
+                                    .padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Checkbox(checked = checked, onCheckedChange = { onToggle(app.packageName, it) })
+                                Text(app.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onDismiss) { Text("Done") }
+        }
+    )
 }

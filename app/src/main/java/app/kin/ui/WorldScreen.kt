@@ -111,11 +111,21 @@ fun WorldScreen(vm: KinViewModel, pref: UserPreferences, openChat: () -> Unit = 
                             Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 CompanionArt(evolution, true, Modifier.size(72.dp))
                                 Text(evolution.label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2)
-                                Text(
-                                    "${evolution.threshold} XP${if (reached) " · ✓" else ""}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (reached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Text(
+                                        "${evolution.threshold} XP",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (reached) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    if (reached) {
+                                        Icon(
+                                            Icons.Outlined.CheckCircle,
+                                            contentDescription = "Unlocked",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

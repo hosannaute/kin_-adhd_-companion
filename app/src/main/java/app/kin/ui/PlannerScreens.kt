@@ -38,7 +38,7 @@ private fun Task.today(): Boolean = Instant.ofEpochMilli(scheduledAt).atZone(Zon
 @Composable
 fun HomeScreen(vm: KinViewModel, pref: UserPreferences, openTasks: () -> Unit, openFocus: () -> Unit, openSettings: () -> Unit) {
     var permissionSetup by remember { mutableStateOf(false) }
-    if (permissionSetup) { PermissionSetupScreen(vm) { permissionSetup = false }; return }
+    if (permissionSetup) { PermissionSetupScreen(vm, onBack = { permissionSetup = false }) { permissionSetup = false }; return }
     val context = LocalContext.current
     val windowAllowed by rememberWindowPermission()
     val tasks by vm.tasks.collectAsStateWithLifecycle()

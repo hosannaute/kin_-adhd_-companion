@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -71,25 +72,6 @@ fun FocusScreen(vm: KinViewModel, pref: UserPreferences, timer: PipFocusState, e
             item {
                 SoftCard {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Surface(shape = CircleShape, color = KinPalette.current.warningContainer, modifier = Modifier.size(40.dp)) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.Coffee, null, tint = KinPalette.current.warningOnContainer, modifier = Modifier.size(20.dp))
-                            }
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text("Take a scrolling break", style = MaterialTheme.typography.titleLarge)
-                            Text("Timed break with return prompt", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                    }
-                    Text("Choose a task to return to. Your timer stays on screen until the break ends.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = { breakTaskId = latest?.taskId; showBreakSetup = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
-                        Text("Plan a scrolling break")
-                    }
-                }
-            }
-            item {
-                SoftCard {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(40.dp)) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(Icons.Outlined.Timer, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
@@ -101,8 +83,29 @@ fun FocusScreen(vm: KinViewModel, pref: UserPreferences, timer: PipFocusState, e
                         }
                     }
                     Text("One task. One floating timer. When you finish, a congratulations window celebrates your progress.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = { vm.focusSetupRequested.value = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
+                    Button(onClick = { vm.focusSetupRequested.value = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
+                        Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
                         Text("Choose focus duration")
+                    }
+                }
+            }
+            item {
+                SoftCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Surface(shape = CircleShape, color = KinPalette.current.warningContainer, modifier = Modifier.size(40.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Outlined.Coffee, null, tint = KinPalette.current.warningOnContainer, modifier = Modifier.size(20.dp))
+                            }
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("Take a scrolling break", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text("Timed break with return prompt", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    Text("Choose a task to return to. Your timer stays on screen until the break ends.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    FilledTonalButton(onClick = { breakTaskId = latest?.taskId; showBreakSetup = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
+                        Text("Plan a scrolling break")
                     }
                 }
             }
@@ -274,7 +277,7 @@ fun FocusScreen(vm: KinViewModel, pref: UserPreferences, timer: PipFocusState, e
 }
 
 @Composable
-fun ChatScreen(vm: KinViewModel, pref: UserPreferences) {
+fun ChatScreen(vm: KinViewModel, pref: UserPreferences, onBack: () -> Unit = {}) {
     val messages by vm.messages.collectAsStateWithLifecycle()
     val companion by vm.companion.collectAsStateWithLifecycle()
     val list = rememberLazyListState()
@@ -283,11 +286,14 @@ fun ChatScreen(vm: KinViewModel, pref: UserPreferences) {
     LaunchedEffect(messages.size) { if (messages.isNotEmpty()) list.animateScrollToItem(messages.size) }
     Column(Modifier.fillMaxSize()) {
         Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                CompanionArt(Evolution.at(companion?.xp ?: 0), true, Modifier.size(50.dp))
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                IconButton(onClick = onBack) {
+                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                }
+                CompanionArt(Evolution.at(companion?.xp ?: 0), true, Modifier.size(46.dp))
                 Column(Modifier.weight(1f)) {
                     Text(pref.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    StatusPill("Offline guided companion", active = true)
+                    StatusPill("Offline companion · guided responses", active = true)
                 }
                 IconButton(onClick = { clear = true }, enabled = messages.isNotEmpty()) {
                     Icon(Icons.Outlined.DeleteOutline, "Delete conversation")

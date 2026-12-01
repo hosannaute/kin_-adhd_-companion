@@ -13,12 +13,13 @@ data class ScrollAlert(
 class ScrollSessionTracker(
     private val thresholdMillis: Long,
     private val minScrollEvents: Int = 5,
-    private val inactivityResetMillis: Long = 120_000L,
+    private val inactivityResetMillis: Long = 5 * 60_000L,
     private val cooldownMillis: Long = 10 * 60_000L
 ) {
     init {
         require(thresholdMillis > 0) { "Threshold must be positive." }
         require(minScrollEvents > 0) { "Minimum scroll events must be positive." }
+        require(inactivityResetMillis > 0) { "Inactivity reset must be positive." }
     }
 
     private var activePackage: String? = null
@@ -26,17 +27,31 @@ class ScrollSessionTracker(
     private var lastScrollElapsed: Long? = null
     private var scrollEvents: Int = 0
     private var suppressedUntil: Long = 0L
+    private var alertPending: Boolean = false
 
     fun reset(nowElapsed: Long) {
         activePackage = null
         sessionStartElapsed = null
         lastScrollElapsed = null
         scrollEvents = 0
+        alertPending = false
     }
 
-    fun onWindowChanged(packageName: String, nowElapsed: Long, ignoredPackages: Set<String> = emptySet()) {
-        if (packageName in ignoredPackages) {
-            // Switching back to KIN or home/launcher resets active scrolling.
+    /**
+     * Handles window state changes:
+     * - [passthroughPackages] (keyboards/IMEs, SystemUI shade, permission/share sheets) leave the active
+     *   scrolling session untouched so replying to a comment or adjusting volume doesn't wipe the timer.
+     * - [sessionEndingPackages] (KIN itself, Home launchers) reset the active scrolling session.
+     * - Switching to a different app resets the active scrolling session.
+     */
+    fun onWindowChanged(
+        packageName: String,
+        nowElapsed: Long,
+        sessionEndingPackages: Set<String> = emptySet(),
+        passthroughPackages: Set<String> = emptySet()
+    ) {
+        if (packageName in passthroughPackages) return
+        if (packageName in sessionEndingPackages) {
             if (activePackage != null) reset(nowElapsed)
             return
         }
@@ -50,10 +65,16 @@ class ScrollSessionTracker(
         nowElapsed: Long,
         monitorAllApps: Boolean,
         selectedApps: Set<String>,
-        ignoredPackages: Set<String> = emptySet()
+        ignoredPackages: Set<String> = emptySet(),
+        excludedApps: Set<String> = emptySet()
     ): ScrollAlert? {
         if (packageName in ignoredPackages) return null
-        if (!monitorAllApps && packageName !in selectedApps) return null
+        if (monitorAllApps) {
+            if (packageName in excludedApps) return null
+        } else {
+            if (packageName !in selectedApps) return null
+        }
+        if (alertPending) return null
 
         val last = lastScrollElapsed
         val isDifferentApp = activePackage != null && activePackage != packageName
@@ -72,6 +93,7 @@ class ScrollSessionTracker(
     }
 
     fun checkAlert(nowElapsed: Long): ScrollAlert? {
+        if (alertPending) return null
         val pkg = activePackage ?: return null
         val start = sessionStartElapsed ?: return null
         val last = lastScrollElapsed ?: return null
@@ -85,17 +107,28 @@ class ScrollSessionTracker(
         }
         val minutes = (elapsed / 60_000L).toInt().coerceAtLeast((thresholdMillis / 60_000L).toInt().coerceAtLeast(1))
         val count = scrollEvents
-        // Reset session and enforce cooldown so alerts never spam back-to-back.
-        sessionStartElapsed = nowElapsed
-        lastScrollElapsed = nowElapsed
-        scrollEvents = 0
-        suppressedUntil = nowElapsed + cooldownMillis
+        // Mark pending so we never double-fire while the window is visible, and let the user's
+        // explicit button choice (Snooze vs Dismiss vs Exclude) determine the cooldown duration.
+        alertPending = true
         return ScrollAlert(pkg, minutes, count)
     }
 
     fun snooze(nowElapsed: Long, minutes: Int = 10) {
         val snoozeMs = minutes.coerceIn(1, 60) * 60_000L
         suppressedUntil = maxOf(suppressedUntil, nowElapsed + snoozeMs)
+        reset(nowElapsed)
+    }
+
+    /** Shorter grace period when the user dismisses without choosing a full snooze. */
+    fun dismiss(nowElapsed: Long, minutes: Int = 5) {
+        val graceMs = minutes.coerceIn(1, 60) * 60_000L
+        suppressedUntil = maxOf(suppressedUntil, nowElapsed + graceMs)
+        reset(nowElapsed)
+    }
+
+    /** Applied when the alert falls back to a notification and no interactive window is shown. */
+    fun fallbackCooldown(nowElapsed: Long) {
+        suppressedUntil = maxOf(suppressedUntil, nowElapsed + cooldownMillis)
         reset(nowElapsed)
     }
 

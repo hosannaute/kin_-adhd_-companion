@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.kin.domain.Evolution
 
@@ -29,15 +30,16 @@ fun ScrollAlertPanel(
     onGoals: () -> Unit,
     onQuickFocus: () -> Unit,
     onSnooze: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onExcludeApp: (() -> Unit)? = null
 ) {
     val palette = KinPalette.current
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 4.dp,
-        shadowElevation = 12.dp,
-        border = BorderStroke(1.dp, palette.warning.copy(alpha = 0.45f))
+        shadowElevation = 14.dp,
+        border = BorderStroke(1.dp, palette.warning.copy(alpha = 0.5f))
     ) {
         Column(
             Modifier
@@ -54,7 +56,7 @@ fun ScrollAlertPanel(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.88f)) {
+                Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)) {
                     Row(
                         Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -68,9 +70,10 @@ fun ScrollAlertPanel(
                     "You've been scrolling for more than $minutes min",
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
-                CompanionArt(stage, reducedMotion, Modifier.fillMaxWidth().height(136.dp), CreatureMood.WAVING)
+                CompanionArt(stage, reducedMotion, Modifier.fillMaxWidth().height(132.dp), CreatureMood.WAVING)
             }
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp),
@@ -83,7 +86,9 @@ fun ScrollAlertPanel(
                             "In $appLabel · $companionName is checking in",
                             Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
@@ -103,11 +108,23 @@ fun ScrollAlertPanel(
                     Spacer(Modifier.width(6.dp))
                     Text("Start a quick focus")
                 }
-                OutlinedButton(onClick = onSnooze, modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
-                    Text("Snooze 10 min")
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(onClick = onSnooze, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+                        Text("Snooze 10m")
+                    }
+                    OutlinedButton(onClick = onDismiss, modifier = Modifier.weight(1f).heightIn(min = 44.dp)) {
+                        Text("Dismiss (5m)")
+                    }
                 }
-                TextButton(onClick = onDismiss) {
-                    Text("Dismiss")
+                if (onExcludeApp != null && appLabel.isNotBlank()) {
+                    TextButton(onClick = onExcludeApp) {
+                        Icon(Icons.Outlined.VisibilityOff, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Don't alert in $appLabel", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
         }

@@ -70,7 +70,7 @@ object TimerAlerts {
     }
     suspend fun builder(context: Context, kind: TimerAlertKind, pref: UserPreferences): NotificationCompat.Builder {
         val sound = (context.applicationContext as KinApplication).sounds.flow.first().forKind(kind)
-        return NotificationCompat.Builder(context, channel(context,kind,pref.alertMode,sound)).setSmallIcon(R.drawable.ic_kin)
+        return NotificationCompat.Builder(context, channel(context,kind,pref.alertMode,sound)).setSmallIcon(R.drawable.ic_kin_notification)
             .setSilent(AlertPolicy.silent(pref.alertMode,LocalTime.now().hour,pref.quietStart,pref.quietEnd))
             .setOnlyAlertOnce(true).setAutoCancel(true)
     }

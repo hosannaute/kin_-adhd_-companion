@@ -115,7 +115,7 @@ object Notifications {
                 .setData("kin-reminder://task/${task.id}/snooze".toUri()).putExtra("taskId", task.id),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         val options = open(TaskEntryAction.OPTIONS)
-        val notification = NotificationCompat.Builder(context, "kin_gentle").setSmallIcon(R.drawable.ic_kin)
+        val notification = NotificationCompat.Builder(context, "kin_gentle").setSmallIcon(R.drawable.ic_kin_notification)
             .setContentTitle(if (style == ReminderStyle.FIRM) "Your scheduled task is due" else "It's time for our next adventure").setContentText(task.title)
             .setStyle(NotificationCompat.BigTextStyle().bigText(if (style == ReminderStyle.FIRM)
                 "${task.title}\nChoose Start to focus, Snooze for ten minutes, or Options to plan your next step."
@@ -136,7 +136,7 @@ object Notifications {
         val pending = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         try {
             NotificationManagerCompat.from(context).notify(id,
-                NotificationCompat.Builder(context, "kin_gentle").setSmallIcon(R.drawable.ic_kin)
+                NotificationCompat.Builder(context, "kin_gentle").setSmallIcon(R.drawable.ic_kin_notification)
                     .setContentTitle(title).setContentText(message).setContentIntent(pending)
                     .setAutoCancel(true).setPriority(NotificationCompat.PRIORITY_DEFAULT).build())
         } catch (_: SecurityException) { /* Permission can be revoked between checking and notifying. */ }

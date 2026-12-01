@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.*
 import android.widget.FrameLayout
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -47,7 +48,7 @@ class OverlayPreviewService : Service(), LifecycleOwner, SavedStateRegistryOwner
         manager.createNotificationChannel(NotificationChannel("kin_window_test", "Companion window test", NotificationManager.IMPORTANCE_LOW))
         val open = PendingIntent.getActivity(this, 22012, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         try {
-            startForeground(22012, NotificationCompat.Builder(this, "kin_window_test").setSmallIcon(R.drawable.ic_kin)
+            startForeground(22012, NotificationCompat.Builder(this, "kin_window_test").setSmallIcon(R.drawable.ic_kin_notification)
                 .setContentTitle("KIN window test").setContentText("A sample reminder will close automatically.")
                 .setContentIntent(open).setSilent(true).build())
         } catch (_: RuntimeException) { stopSelf(); return START_NOT_STICKY }
@@ -75,27 +76,48 @@ class OverlayPreviewService : Service(), LifecycleOwner, SavedStateRegistryOwner
             setViewTreeLifecycleOwner(this@OverlayPreviewService); setViewTreeSavedStateRegistryOwner(this@OverlayPreviewService)
             addView(ComposeView(this@OverlayPreviewService).apply {
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
-                setContent { KinTheme(false) { Surface(shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp)) {
-                    Column(Modifier.heightIn(max = (metrics.heightPixels / metrics.density - 64).coerceAtLeast(180f).dp)
-                        .verticalScroll(rememberScrollState()).padding(20.dp)) {
-                        Text("Your companion window works", style = MaterialTheme.typography.titleLarge)
-                        CompanionArt(Evolution.CURIOUS, true, Modifier.fillMaxWidth().height(180.dp), CreatureMood.WAVING)
-                        Text("This is a test reminder over another app. When your break ends, Start task and Snooze will appear here.")
-                        Button(onClick = {
-                            stopSelf()
-                            try { startActivity(Intent(this@OverlayPreviewService, MainActivity::class.java)
-                                .setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
-                            catch (_: RuntimeException) { /* The user can reopen KIN normally. */ }
-                        }) { Text("Back to KIN") }
+                setContent { KinTheme(false) {
+                    Box(
+                        Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.52f)).padding(16.dp),
+                        contentAlignment = androidx.compose.ui.Alignment.Center
+                    ) {
+                        Surface(
+                            Modifier.widthIn(max = 340.dp),
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
+                            shadowElevation = 12.dp
+                        ) {
+                            Column(
+                                Modifier.heightIn(max = (metrics.heightPixels / metrics.density - 80).coerceAtLeast(180f).dp)
+                                    .verticalScroll(rememberScrollState()).padding(20.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text("Your companion window works", style = MaterialTheme.typography.titleLarge)
+                                CompanionArt(Evolution.CURIOUS, true, Modifier.fillMaxWidth().height(160.dp), CreatureMood.WAVING)
+                                Text("This is a test reminder over another app. When your break ends, Start task and Snooze will appear here.")
+                                Button(
+                                    onClick = {
+                                        stopSelf()
+                                        try { startActivity(Intent(this@OverlayPreviewService, MainActivity::class.java)
+                                            .setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
+                                        catch (_: RuntimeException) { /* The user can reopen KIN normally. */ }
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Back to KIN") }
+                            }
+                        }
                     }
-                } } }
+                } }
             })
         }
         try {
-            windows.addView(view, WindowManager.LayoutParams(minOf(metrics.widthPixels - (32 * metrics.density).toInt(), (340 * metrics.density).toInt()),
-                WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL, PixelFormat.TRANSLUCENT).apply { gravity = Gravity.CENTER })
+            windows.addView(view, WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                PixelFormat.TRANSLUCENT
+            ).apply { gravity = Gravity.CENTER })
             root = view; visible.value = true; BreakPromptVisibility.acquire("window-preview")
         } catch (_: RuntimeException) { stopSelf() }
     }

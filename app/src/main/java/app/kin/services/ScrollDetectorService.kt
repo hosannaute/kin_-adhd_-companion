@@ -13,13 +13,22 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.*
 import androidx.savedstate.*
 import app.kin.KinApplication
@@ -34,6 +43,7 @@ import app.kin.ui.KinTheme
 import app.kin.ui.ScrollAlertPanel
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import java.lang.ref.WeakReference
 import java.time.LocalTime
 
@@ -62,8 +72,11 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
     private var prefs by mutableStateOf(UserPreferences())
     private var stage by mutableStateOf(Evolution.EGG)
     private var tracker = ScrollSessionTracker(10 * 60_000L)
-    private var ignoredPackages: Set<String> = emptySet()
+    private var sessionEndingPackages: Set<String> = emptySet()
+    private var passthroughPackages: Set<String> = emptySet()
+    private var ignoredScrollPackages: Set<String> = emptySet()
     private var timerBusy = false
+    private var activeBreakBusy = false
 
     private var activeAlert by mutableStateOf<ScrollAlert?>(null)
     private var activeAppLabel by mutableStateOf("")
@@ -79,7 +92,7 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
         registry.handleLifecycleEvent(Lifecycle.Event.ON_START)
         registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
         windows = getSystemService(WindowManager::class.java)
-        ignoredPackages = computeIgnoredPackages()
+        refreshPackageSets()
 
         scope.launch {
             app.companionMode.flow.collect { mode ->
@@ -108,8 +121,11 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
             app.database.dao().companion().collect { stage = Evolution.at(it?.xp ?: 0) }
         }
         scope.launch {
-            app.database.dao().activeFocus().collect { focus ->
-                timerBusy = focus != null
+            combine(app.database.dao().activeFocus(), app.database.dao().activeBreak()) { focus, rest ->
+                (focus != null) to (rest?.phase in listOf("RUNNING", "PAUSED", "DUE"))
+            }.collect { (hasFocus, hasBreak) ->
+                timerBusy = hasFocus || hasBreak
+                activeBreakBusy = hasBreak
                 if (timerBusy) {
                     tracker.reset(SystemClock.elapsedRealtime())
                     dismissOverlay()
@@ -138,7 +154,12 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                 tracker.reset(now)
                 dismissOverlay()
             } else {
-                tracker.onWindowChanged(pkg, now, ignoredPackages)
+                tracker.onWindowChanged(
+                    packageName = pkg,
+                    nowElapsed = now,
+                    sessionEndingPackages = sessionEndingPackages,
+                    passthroughPackages = passthroughPackages
+                )
             }
         } else if (ev.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
             val alert = tracker.onScroll(
@@ -146,7 +167,8 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                 nowElapsed = now,
                 monitorAllApps = options.scrollAllApps,
                 selectedApps = options.selectedApps,
-                ignoredPackages = ignoredPackages
+                ignoredPackages = ignoredScrollPackages,
+                excludedApps = options.scrollExcludedApps
             )
             if (alert != null) {
                 showAlert(alert)
@@ -179,24 +201,43 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
         getSystemService(KeyguardManager::class.java).isKeyguardLocked ||
             !getSystemService(PowerManager::class.java).isInteractive
 
-    private fun computeIgnoredPackages(): Set<String> {
-        val ignored = mutableSetOf(
+    private fun refreshPackageSets() {
+        val ending = mutableSetOf(
             packageName,
-            "com.android.systemui",
-            "com.android.settings",
-            "com.google.android.inputmethod.latin",
-            "com.samsung.android.honeyboard",
             "com.android.launcher",
             "com.android.launcher3",
-            "com.google.android.apps.nexuslauncher"
+            "com.google.android.apps.nexuslauncher",
+            "com.sec.android.app.launcher",
+            "com.miui.home",
+            "com.transsion.hilauncher",
+            "com.transsion.XOSLauncher"
         )
         runCatching {
             val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
             packageManager.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName?.let {
-                ignored += it
+                ending += it
             }
         }
-        return ignored
+
+        val passthrough = mutableSetOf(
+            "com.android.systemui",
+            "com.android.settings",
+            "com.android.permissioncontroller",
+            "com.google.android.permissioncontroller",
+            "com.android.intentresolver",
+            "com.google.android.inputmethod.latin",
+            "com.samsung.android.honeyboard"
+        )
+        runCatching {
+            val imm = getSystemService(InputMethodManager::class.java)
+            imm?.enabledInputMethodList?.forEach { info ->
+                info.packageName?.takeIf { it.isNotBlank() }?.let { passthrough += it }
+            }
+        }
+
+        sessionEndingPackages = ending
+        passthroughPackages = passthrough
+        ignoredScrollPackages = ending + passthrough
     }
 
     private fun resolveAppLabel(pkg: String): String = runCatching {
@@ -210,7 +251,10 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
     }
 
     private fun showAlert(alert: ScrollAlert, previewLabel: String? = null) {
-        if (BreakPromptVisibility.visible.value || PipVisibility.visible.value) return
+        if (BreakPromptVisibility.visible.value || PipVisibility.visible.value) {
+            tracker.reset(SystemClock.elapsedRealtime())
+            return
+        }
         activeAlert = alert
         activeAppLabel = previewLabel ?: resolveAppLabel(alert.packageName)
         attachOverlay()
@@ -223,19 +267,10 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
 
     private fun attachOverlay() {
         val metrics = screenMetrics()
-        val width = minOf(metrics.widthPixels - (24 * metrics.density).toInt(), (336 * metrics.density).toInt())
         val maxHeight = (metrics.heightPixels / metrics.density - 96f).coerceAtLeast(240f)
 
         if (root == null) {
-            root = object : FrameLayout(this) {
-                override fun dispatchTouchEvent(event: MotionEvent): Boolean {
-                    if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) {
-                        dismissOverlay()
-                        return false
-                    }
-                    return super.dispatchTouchEvent(event)
-                }
-            }.apply {
+            root = FrameLayout(this).apply {
                 setViewTreeLifecycleOwner(this@ScrollDetectorService)
                 setViewTreeSavedStateRegistryOwner(this@ScrollDetectorService)
                 addView(ComposeView(this@ScrollDetectorService).apply {
@@ -244,31 +279,51 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                         KinTheme(prefs.darkMode) {
                             val alert = activeAlert
                             if (alert != null) {
-                                ScrollAlertPanel(
-                                    companionName = prefs.name,
-                                    appLabel = activeAppLabel,
-                                    minutes = alert.elapsedMinutes,
-                                    stage = stage,
-                                    reducedMotion = prefs.reducedMotion,
-                                    maxHeight = maxHeight,
-                                    onGoals = {
-                                        tracker.snooze(SystemClock.elapsedRealtime(), 10)
-                                        dismissOverlay()
-                                        openKin("tasks")
-                                    },
-                                    onQuickFocus = {
-                                        tracker.snooze(SystemClock.elapsedRealtime(), 10)
-                                        dismissOverlay()
-                                        openKin("focus")
-                                    },
-                                    onSnooze = {
-                                        tracker.snooze(SystemClock.elapsedRealtime(), 10)
-                                        dismissOverlay()
-                                    },
-                                    onDismiss = {
-                                        dismissOverlay()
+                                Box(
+                                    Modifier
+                                        .fillMaxSize()
+                                        .background(Color.Black.copy(alpha = 0.54f))
+                                        .padding(horizontal = 16.dp, vertical = 24.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Box(Modifier.widthIn(max = 344.dp)) {
+                                        val canExclude = options.scrollAllApps && alert.packageName != "preview"
+                                        ScrollAlertPanel(
+                                            companionName = prefs.name,
+                                            appLabel = activeAppLabel,
+                                            minutes = alert.elapsedMinutes,
+                                            stage = stage,
+                                            reducedMotion = prefs.reducedMotion,
+                                            maxHeight = maxHeight,
+                                            onGoals = {
+                                                tracker.snooze(SystemClock.elapsedRealtime(), 10)
+                                                dismissOverlay()
+                                                openKin("world")
+                                            },
+                                            onQuickFocus = {
+                                                tracker.snooze(SystemClock.elapsedRealtime(), 10)
+                                                dismissOverlay()
+                                                openKin("focus", openFocusSetup = true)
+                                            },
+                                            onSnooze = {
+                                                tracker.snooze(SystemClock.elapsedRealtime(), 10)
+                                                dismissOverlay()
+                                            },
+                                            onDismiss = {
+                                                tracker.dismiss(SystemClock.elapsedRealtime(), 5)
+                                                dismissOverlay()
+                                            },
+                                            onExcludeApp = if (canExclude) {
+                                                {
+                                                    val pkg = alert.packageName
+                                                    tracker.reset(SystemClock.elapsedRealtime())
+                                                    dismissOverlay()
+                                                    scope.launch { app.companionMode.excludeScrollApp(pkg, true) }
+                                                }
+                                            } else null
+                                        )
                                     }
-                                )
+                                }
                             }
                         }
                     }
@@ -277,12 +332,11 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
         }
 
         val layout = WindowManager.LayoutParams(
-            width,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.CENTER
@@ -297,13 +351,16 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
             }
         } catch (_: RuntimeException) {
             attached = false
-            activeAlert?.let { alert ->
+            val alert = activeAlert
+            tracker.fallbackCooldown(SystemClock.elapsedRealtime())
+            activeAlert = null
+            alert?.let {
                 Notifications.show(
                     this,
                     22099,
-                    "You've been scrolling for more than ${alert.elapsedMinutes} min",
+                    "You've been scrolling for more than ${it.elapsedMinutes} min",
                     "Tap to return to your goals in KIN.",
-                    "tasks"
+                    "world"
                 )
             }
         }
@@ -318,11 +375,12 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
         updateStatus()
     }
 
-    private fun openKin(route: String) {
+    private fun openKin(route: String, openFocusSetup: Boolean = false) {
         runCatching {
             startActivity(
                 Intent(this, MainActivity::class.java)
                     .putExtra("route", route)
+                    .putExtra("openFocusSetup", openFocusSetup)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             )
         }
@@ -337,10 +395,14 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
             message = when {
                 attached -> "Scroll check-in window is showing"
                 !options.scrollDetectionEnabled -> "Accessibility connected · scroll alerts paused"
+                activeBreakBusy -> "Planned scrolling break active · auto alerts resting"
                 timerBusy -> "Focus timer active · scroll detection resting"
                 isQuietNow() -> "Quiet hours · scroll detection resting"
-                options.scrollAllApps -> "Active · alerts after ${options.scrollThresholdMinutes} min of scrolling"
-                options.selectedApps.isEmpty() -> "Choose apps below or turn on All apps"
+                options.scrollAllApps -> {
+                    val excludedNote = if (options.scrollExcludedApps.isNotEmpty()) " (${options.scrollExcludedApps.size} excluded)" else ""
+                    "Active · alerts after ${options.scrollThresholdMinutes} min$excludedNote"
+                }
+                options.selectedApps.isEmpty() -> "Choose apps below or turn on Detect across all apps"
                 else -> "Active · ${options.selectedApps.size} apps · ${options.scrollThresholdMinutes} min limit"
             }
         )
@@ -348,9 +410,17 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        val preservedAlert = activeAlert
+        val preservedLabel = activeAppLabel
         if (attached) {
-            dismissOverlay()
+            try { root?.let { windows.removeView(it) } } catch (_: RuntimeException) { }
+            attached = false
             root = null
+            if (preservedAlert != null) {
+                activeAlert = preservedAlert
+                activeAppLabel = preservedLabel
+                attachOverlay()
+            }
         }
     }
 

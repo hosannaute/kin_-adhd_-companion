@@ -3,11 +3,12 @@ package app.kin
 import android.os.Bundle
 import android.content.Intent
 import android.content.res.Configuration
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import app.kin.features.KinViewModel
@@ -26,9 +27,11 @@ open class MainActivity : ComponentActivity() {
     private var taskEntry by mutableStateOf<TaskEntry?>(null)
     private var breakEntry by mutableStateOf<BreakEntry?>(null)
     private var completedFocusId by mutableStateOf<Long?>(null)
+    private var openFocusSetup by mutableStateOf(false)
     private lateinit var pip: FocusPipController
     private fun acceptRoute(intent: Intent) {
-        val route = intent.getStringExtra("route")?.takeIf { it in listOf("tasks", "focus", "more") } ?: return
+        val route = intent.getStringExtra("route")?.takeIf { it in listOf("tasks", "focus", "world", "more") } ?: return
+        openFocusSetup = intent.getBooleanExtra("openFocusSetup", false)
         completedFocusId = intent.getLongExtra("completedFocusId",0).takeIf { it > 0 && acceptsReminderStart && intent.getBooleanExtra("chooseBreakAfterFocus",false) }
         completedFocusId?.let { TimerAlerts.cancelFocus(this,it) }
         val taskId = intent.getLongExtra("taskId", 0)
@@ -44,10 +47,12 @@ open class MainActivity : ComponentActivity() {
         routeRequest = target to ((routeRequest?.second ?: 0) + 1)
     }
     override fun onCreate(savedInstanceState: Bundle?) {
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) acceptRoute(intent) else {
             savedInstanceState.getString("requestedRoute")?.let { routeRequest = it to savedInstanceState.getInt("requestId") }
             completedFocusId = savedInstanceState.getLong("completedFocusId").takeIf { it > 0 }
+            openFocusSetup = savedInstanceState.getBoolean("openFocusSetup", false)
             val id = savedInstanceState.getLong("taskId")
             val action = savedInstanceState.getString("taskAction")?.let { runCatching { TaskEntryAction.valueOf(it) }.getOrNull() }
             if (id > 0 && action != null) taskEntry = TaskEntry(id, action)
@@ -64,7 +69,7 @@ open class MainActivity : ComponentActivity() {
             val compact = pip.compact.collectAsStateWithLifecycle()
             val focusState = pip.state.collectAsStateWithLifecycle()
             KinApp(vm, routeRequest?.first, routeRequest?.second ?: 0, taskEntry,
-                compact, focusState, pip::enter, pip::openSettings, breakEntry, completedFocusId)
+                compact, focusState, pip::enter, pip::openSettings, breakEntry, completedFocusId, openFocusSetup)
         }
     }
     override fun onNewIntent(intent: Intent) {
@@ -75,6 +80,7 @@ open class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         routeRequest?.let { outState.putString("requestedRoute", it.first); outState.putInt("requestId", it.second) }
         completedFocusId?.let { outState.putLong("completedFocusId",it) }
+        outState.putBoolean("openFocusSetup", openFocusSetup)
         taskEntry?.let { outState.putLong("taskId", it.taskId); outState.putString("taskAction", it.action.name) }
         if (::pip.isInitialized) pip.save(outState)
         breakEntry?.let { outState.putLong("breakEntryId", it.id); outState.putInt("breakEntryRevision", it.revision) }

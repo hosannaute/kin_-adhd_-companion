@@ -130,8 +130,6 @@ fun KinTheme(dark: Boolean, content: @Composable () -> Unit) {
     val view = LocalView.current
     SideEffect {
         (view.context as? Activity)?.window?.let { window ->
-            window.statusBarColor = colors.background.toArgb()
-            window.navigationBarColor = colors.surface.toArgb()
             WindowCompat.getInsetsController(window, view).apply {
                 isAppearanceLightStatusBars = !dark
                 isAppearanceLightNavigationBars = !dark

@@ -20,7 +20,7 @@ class KinRepository(private val context: Context, private val db: KinDatabase, p
     private val bootCount = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, -1)
     private fun boot() = bootCount
 
-    suspend fun saveTask(value: Task) {
+    suspend fun saveTask(value: Task): Long {
         require(value.title.isNotBlank()) { "Give this adventure a name." }
         val rule = RepeatRule.valueOf(value.repeatRule)
         val zone = value.repeatZone.takeIf { it.isNotBlank() }?.let(ZoneId::of) ?: ZoneId.systemDefault()
@@ -45,6 +45,7 @@ class KinRepository(private val context: Context, private val db: KinDatabase, p
             }
         }
         scheduler.task(task)
+        return task.id
     }
 
     suspend fun completeTask(id: Long) {

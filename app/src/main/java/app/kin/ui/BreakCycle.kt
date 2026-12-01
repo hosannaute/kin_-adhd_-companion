@@ -73,29 +73,47 @@ fun BreakSetupDialog(vm: KinViewModel, initialTaskId: Long? = null, onDismiss: (
             else tasks.firstOrNull { it.id == taskId }?.goalId?.takeIf { id -> goals.any { it.id == id && !it.achieved } }
     }
 
+    var quickTaskTitle by rememberSaveable { mutableStateOf("") }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val pendingTasks = tasks.filter { !it.resolved }
+    val canBegin = !saving && minutes.toIntOrNull() in 1..180 && (taskId != null || quickTaskTitle.isNotBlank())
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Plan a scrolling break") }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Choose the task you'll return to. When the break ends, your companion will help you start.")
             MinutesPicker(minutes, { minutes = it }, if (initialMinutes == 1) listOf(1,5,10,15,20) else listOf(5,10,15,20), "Break minutes")
-            if (tasks.none { !it.resolved }) Text("Create a pending task in Tasks first.")
-            ChoiceList("Return to task", tasks.firstOrNull { it.id == taskId }?.title ?: "Choose a task",
-                tasks.filter { !it.resolved }.map { it.id.toString() to it.title }) { id ->
-                taskPicked = true; goalPicked = false; taskId = id.toLong(); goalId = tasks.firstOrNull { it.id == taskId }?.goalId?.takeIf { key -> goals.any { it.id == key && !it.achieved } }
+            if (pendingTasks.isNotEmpty()) {
+                ChoiceList("Return to task", tasks.firstOrNull { it.id == taskId }?.title ?: "Choose a task",
+                    pendingTasks.map { it.id.toString() to it.title }) { id ->
+                    taskPicked = true; goalPicked = false; quickTaskTitle = ""; taskId = id.toLong()
+                    goalId = tasks.firstOrNull { it.id == taskId }?.goalId?.takeIf { key -> goals.any { it.id == key && !it.achieved } }
+                }
             }
+            OutlinedTextField(
+                value = quickTaskTitle,
+                onValueChange = { quickTaskTitle = it.take(120) },
+                label = { Text(if (pendingTasks.isEmpty()) "Task to return to" else "Or type a new quick task") },
+                placeholder = { Text("e.g. Read 2 pages, reply to email") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
             ChoiceList("Personal goal", goals.firstOrNull { it.id == goalId }?.title ?: "Use just my task",
                 listOf("0" to "Use just my task") + goals.filter { !it.achieved }.map { it.id.toString() to it.title }) { goalPicked = true; goalId = it.toLong().takeIf { id -> id > 0 } }
             BreakPermissions()
             Text("Your timer stays at the screen edge. Tap for controls. At zero, a large reminder appears and your chosen alert plays. Quiet hours and phone sound settings apply.")
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
-    }, confirmButton = { TextButton(enabled = !saving && taskId != null && minutes.toIntOrNull() in 1..180, onClick = {
+    }, confirmButton = { TextButton(enabled = canBegin, onClick = {
         saving = true
         vm.action {
             try {
-                vm.app.timerPreferences.breakChoice(minutes.toInt(), taskId!!, goalId)
-                vm.app.breaks.begin(taskId!!, goalId, minutes.toInt())
+                val resolvedTaskId = if (quickTaskTitle.isNotBlank()) {
+                    vm.repository.saveTask(Task(title = quickTaskTitle.trim(), goalId = goalId))
+                } else {
+                    taskId!!
+                }
+                vm.app.timerPreferences.breakChoice(minutes.toInt(), resolvedTaskId, goalId)
+                vm.app.breaks.begin(resolvedTaskId, goalId, minutes.toInt())
                 BreakTimerService.start(vm.app)
                 onStarted()
             } catch (e: CancellationException) { throw e

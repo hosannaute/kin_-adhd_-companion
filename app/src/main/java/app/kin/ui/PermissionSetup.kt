@@ -9,22 +9,82 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.TouchApp
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.*
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.kin.R
 import app.kin.features.KinViewModel
 import app.kin.services.*
 import kotlinx.coroutines.flow.first
 
 @Composable
-fun PermissionSetupScreen(vm: KinViewModel, onDone: () -> Unit) {
+fun ScrollAccessibilityDisclosureDialog(
+    onDismiss: () -> Unit,
+    onOpenAccessibility: () -> Unit,
+    onOpenAppInfo: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        icon = { Icon(Icons.Outlined.TouchApp, contentDescription = null, tint = MaterialTheme.colorScheme.primary) },
+        title = { Text(stringResource(R.string.scroll_disclosure_title)) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.scroll_disclosure_body), style = MaterialTheme.typography.bodyMedium)
+                if (Build.VERSION.SDK_INT >= 33) {
+                    Surface(
+                        shape = MaterialTheme.shapes.small,
+                        color = KinPalette.current.warningContainer
+                    ) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                "Android 13+ APK tip",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = KinPalette.current.warningOnContainer
+                            )
+                            Text(
+                                stringResource(R.string.scroll_restricted_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = KinPalette.current.warningOnContainer
+                            )
+                            TextButton(
+                                onClick = onOpenAppInfo,
+                                contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)
+                            ) {
+                                Text("Open KIN App Info")
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(onClick = onOpenAccessibility) {
+                Text("Continue to Accessibility")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Not now")
+            }
+        }
+    )
+}
+
+@Composable
+fun PermissionSetupScreen(vm: KinViewModel, onBack: (() -> Unit)? = null, onDone: () -> Unit) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val activeBreak by vm.activeBreak.collectAsStateWithLifecycle()
@@ -33,6 +93,7 @@ fun PermissionSetupScreen(vm: KinViewModel, onDone: () -> Unit) {
     var notifications by remember { mutableStateOf(Notifications.allowed(context)) }
     var battery by remember { mutableStateOf(context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)) }
     var scrollAccess by remember { mutableStateOf(ScrollDetectorService.isEnabled(context)) }
+    var showScrollDisclosure by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
     val grant = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notifications = Notifications.allowed(context) }
     fun open(intent: Intent) { try { context.startActivity(intent) } catch (_: RuntimeException) { notice = "Open your phone's Settings → Apps → KIN to change this permission." } }
@@ -51,17 +112,30 @@ fun PermissionSetupScreen(vm: KinViewModel, onDone: () -> Unit) {
         }
     }
     Column(Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(22.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        Text("Set up your companion", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (onBack != null) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back))
+                }
+            }
+            Text("Set up your companion", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+        }
         Text("So KIN can bring you back when your scrolling break ends. Android asks you to approve each permission.")
         SoftCard {
-            Text("1 · Show over other apps", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("1 · Show over other apps", style = MaterialTheme.typography.titleMedium)
+                StatusPill(if (overlay) "Allowed" else "Off", active = overlay)
+            }
             Text(if (overlay) "Allowed · the countdown and large reminder can appear over other apps." else "Needed for the floating countdown, focus congratulations window, and large return-to-task window.")
             OutlinedButton(onClick = { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri())) }) {
                 Text(if (overlay) "Manage companion window" else "Allow companion window")
             }
         }
         SoftCard {
-            Text("2 · Notifications", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("2 · Notifications", style = MaterialTheme.typography.titleMedium)
+                StatusPill(if (notifications) "Allowed" else "Off", active = notifications)
+            }
             Text(if (notifications) "Allowed · timer controls and backup reminders are available." else "Off · enable these for backup reminders and timer controls.")
             OutlinedButton(onClick = {
                 if (Build.VERSION.SDK_INT >= 33 && !notifications) {
@@ -72,14 +146,23 @@ fun PermissionSetupScreen(vm: KinViewModel, onDone: () -> Unit) {
             TextButton(onClick = { open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }) { Text("Open notification settings") }
         }
         SoftCard {
-            Text("3 · Auto scroll detection (optional)", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("3 · Auto scroll detection", style = MaterialTheme.typography.titleMedium)
+                StatusPill(if (scrollAccess) "Enabled" else "Optional", active = scrollAccess)
+            }
             Text(if (scrollAccess) "Enabled · KIN will pop up a reminder window if you scroll past your chosen limit." else "Optional · enable KIN Auto Scroll Detection in Accessibility settings to pop up a window when you've been scrolling for more than 10 minutes. 100% offline, never reads screen text.")
-            OutlinedButton(onClick = { open(ScrollDetectorService.settingsIntent()) }) {
+            OutlinedButton(onClick = {
+                if (scrollAccess) open(ScrollDetectorService.settingsIntent())
+                else showScrollDisclosure = true
+            }) {
                 Text(if (scrollAccess) "Manage scroll detection" else "Enable auto scroll detection")
             }
         }
         SoftCard {
-            Text("4 · Keep timers running", style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("4 · Keep timers running", style = MaterialTheme.typography.titleMedium)
+                StatusPill(if (battery) "Unrestricted" else "Check", active = battery)
+            }
             TecnoBatteryHint()
             Text(if (battery) "Battery restrictions are relaxed for KIN." else "Some phones stop background timers. In KIN's battery settings, allow background activity or choose Unrestricted if available.")
             OutlinedButton(onClick = { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) }) { Text("Open KIN battery settings") }
@@ -96,6 +179,19 @@ fun PermissionSetupScreen(vm: KinViewModel, onDone: () -> Unit) {
         notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         Button(onClick = onDone, modifier = Modifier.fillMaxWidth()) { Text(if (overlay) "Continue to KIN" else "Continue without floating window") }
         Text("You can revisit this setup in Settings anytime.", style = MaterialTheme.typography.bodySmall)
+    }
+    if (showScrollDisclosure) {
+        ScrollAccessibilityDisclosureDialog(
+            onDismiss = { showScrollDisclosure = false },
+            onOpenAccessibility = {
+                showScrollDisclosure = false
+                open(ScrollDetectorService.settingsIntent())
+            },
+            onOpenAppInfo = {
+                showScrollDisclosure = false
+                open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri()))
+            }
+        )
     }
 }
 

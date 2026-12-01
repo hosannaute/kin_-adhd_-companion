@@ -17,7 +17,7 @@
         </intent>
     </queries>
     <application android:name=".KinApplication" android:allowBackup="false" android:fullBackupContent="@xml/backup_rules" android:dataExtractionRules="@xml/data_extraction_rules"
-        android:label="KIN" android:icon="@drawable/ic_kin" android:supportsRtl="true"
+        android:label="@string/app_name" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round" android:supportsRtl="true"
         android:theme="@style/Theme.Kin">
         <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.sounds" android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/timer_sound_paths" />
@@ -37,7 +37,7 @@
         </service>
         <service android:name=".services.ScrollDetectorService"
             android:exported="false"
-            android:label="KIN Auto Scroll Detection"
+            android:label="@string/scroll_detector_label"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
@@ -58,5 +58,11 @@
         <receiver android:name=".services.ReminderActionReceiver" android:exported="false" />
         <receiver android:name=".services.FocusTimerActionReceiver" android:exported="false" />
         <receiver android:name=".services.BreakActionReceiver" android:exported="false" />
+        <receiver android:name=".services.BootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
     </application>
 </manifest>

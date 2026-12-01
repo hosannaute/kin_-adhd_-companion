@@ -57,6 +57,9 @@ class BackupTest {
         app.preferences.save(UserPreferences(onboarded=true,name="Pip",reducedMotion=true,darkMode=true,quietStart=21,quietEnd=7,
             alertMode=AlertMode.VIBRATION_ONLY,reminderStyle=ReminderStyle.FIRM,snoozeMinutes=10,snoozeLimit=3))
         app.timerPreferences.breakChoice(10,task.id,goal.id)
+        app.companionMode.scrollThreshold(15)
+        app.companionMode.scrollAllApps(true)
+        app.companionMode.excludeScrollApp("com.amazon.kindle", true)
         return BackupCodec.decode(app.backups.export())
     }
     @Test fun roundTripPreservesRelationsProgressHistoryAndSettingsWithoutRewardingAgain() = runBlocking<Unit> {
@@ -79,7 +82,10 @@ class BackupTest {
         assertEquals(source.achievements.size,dao.allAchievements().size)
         val pref=app.preferences.flow.first();assertEquals(source.preferences,pref)
         assertEquals(completed.id,app.timerPreferences.flow.first().taskId)
-        assertFalse(app.companionMode.flow.first().monitorUsage)
+        val mode = app.companionMode.flow.first()
+        assertFalse(mode.monitorUsage)
+        assertEquals(15, mode.scrollThresholdMinutes)
+        assertTrue("com.amazon.kindle" in mode.scrollExcludedApps)
     }
     @Test fun truncatedOrUnrelatedFilesLeaveExistingDataUntouched() = runBlocking<Unit> {
         seed();val before=dao.allTasks()
