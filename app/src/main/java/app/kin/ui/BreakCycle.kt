@@ -211,17 +211,14 @@ fun BreakCycleHost(vm: KinViewModel, pref: UserPreferences, entry: BreakEntry?, 
     val finishedFocus by vm.finishedFocus.collectAsStateWithLifecycle()
     val companion by vm.companion.collectAsStateWithLifecycle()
     val internalRequest by vm.breakFocusRequest.collectAsStateWithLifecycle()
+    val choosingFocus by vm.focusSetupRequested.collectAsStateWithLifecycle()
     var handled by rememberSaveable { mutableIntStateOf(-1) }
     var pickerId by rememberSaveable { mutableStateOf<Long?>(null) }
     var pickerRevision by rememberSaveable { mutableIntStateOf(-1) }
     var dismissedDue by rememberSaveable { mutableStateOf("") }
-    var sawActiveFocusId by rememberSaveable { mutableStateOf<Long?>(null) }
     var dismissedCongratsId by rememberSaveable { mutableLongStateOf(0L) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val promptOwner = remember { "break-dialog:${java.util.UUID.randomUUID()}" }
-    LaunchedEffect(activeFocus?.id) {
-        if (activeFocus != null && !activeFocus!!.ended) sawActiveFocusId = activeFocus!!.id
-    }
     LaunchedEffect(internalRequest) {
         internalRequest?.let {
             pickerId = it.id; pickerRevision = it.revision; dismissedDue = "${it.id}:${it.revision}"
@@ -261,7 +258,7 @@ fun BreakCycleHost(vm: KinViewModel, pref: UserPreferences, entry: BreakEntry?, 
         }
     }
     val done = finishedFocus
-    if (done != null && sawActiveFocusId == done.id && dismissedCongratsId != done.id && value == null && pickerId == null) {
+    if (done != null && !choosingFocus && dismissedCongratsId != done.id && value == null && pickerId == null) {
         androidx.compose.ui.window.Dialog(onDismissRequest = { dismissedCongratsId = done.id }) {
             FocusCompletionOverlayPanel(
                 session = done,
