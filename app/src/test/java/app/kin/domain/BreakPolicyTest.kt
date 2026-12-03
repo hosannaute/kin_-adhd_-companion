@@ -27,4 +27,22 @@ class BreakPolicyTest {
         val text = BreakPolicy.message("Read one page", "", 3)
         assertTrue(text.contains("Read one page")); assertFalse(text.contains("null")); assertFalse(text.contains("achieve ?"))
     }
+    @Test fun midFocusBreakConstantsAndFocusGuardMessagesWorkCorrectly() {
+        assertEquals(10, BreakPolicy.MAX_FOCUS_BREAK_MINUTES)
+        assertEquals(1, BreakPolicy.MAX_FOCUS_BREAKS_PER_SESSION)
+        val over = BreakPolicy.focusBreakOverMessage("Study notes", 18)
+        assertTrue(over.contains("Study notes"))
+        assertTrue(over.contains("18 min"))
+
+        val activeFirst = BreakPolicy.focusScrollGuardMessage("Study notes", "Reddit", 1, isPaused = false)
+        assertTrue(activeFirst.contains("Study notes"))
+        assertTrue(activeFirst.contains("Reddit"))
+        val activeSecond = BreakPolicy.focusScrollGuardMessage("Study notes", "Reddit", 2, isPaused = false)
+        assertTrue(activeSecond.contains("#2"))
+        val paused = BreakPolicy.focusScrollGuardMessage("Study notes", "", 1, isPaused = true)
+        assertTrue(paused.contains("paused"))
+        assertTrue(paused.contains("another app"))
+        val breakPaused = BreakPolicy.pausedBreakScrollMessage("Study notes")
+        assertTrue(breakPaused.contains("Study notes"))
+    }
 }

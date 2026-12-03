@@ -69,3 +69,6 @@ data class BreakSession(
     val bootCount: Int, val dueAtWall: Long, val phase: String = "RUNNING",
     val snoozeCount: Int = 0, val revision: Int = 0, val focusSessionId: Long? = null, val alertedRevision: Int = -1
 )
+
+fun BreakSession.isFocusBreak(): Boolean =
+    focusSessionId != null && phase in listOf("RUNNING", "PAUSED", "DUE")

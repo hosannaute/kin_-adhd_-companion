@@ -118,12 +118,12 @@ class OverlayPreviewService : Service(), LifecycleOwner, SavedStateRegistryOwner
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
                 PixelFormat.TRANSLUCENT
             ).apply { gravity = Gravity.CENTER })
-            root = view; visible.value = true; BreakPromptVisibility.acquire("window-preview")
+            root = view; visible.value = true; BreakPromptVisibility.acquire("window-preview"); BreakPromptVisibility.acquireModal("window-preview")
         } catch (_: RuntimeException) { stopSelf() }
     }
     override fun onDestroy() {
         root?.let { try { getSystemService(WindowManager::class.java).removeView(it) } catch (_: RuntimeException) { } }
-        root = null; visible.value = false; BreakPromptVisibility.release("window-preview"); scope.cancel()
+        root = null; visible.value = false; BreakPromptVisibility.release("window-preview"); BreakPromptVisibility.releaseModal("window-preview"); scope.cancel()
         if (registry.currentState.isAtLeast(Lifecycle.State.RESUMED)) registry.handleLifecycleEvent(Lifecycle.Event.ON_PAUSE)
         if (registry.currentState.isAtLeast(Lifecycle.State.STARTED)) registry.handleLifecycleEvent(Lifecycle.Event.ON_STOP)
         registry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY); stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy()

@@ -1,8 +1,14 @@
 package app.kin.ui
 
+import app.kin.R
+import app.kin.data.CompanionModeOptions
+import app.kin.data.UserPreferences
+import app.kin.data.isFocusBreak
 import app.kin.data.resolved
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -12,6 +18,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Send
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -20,44 +27,103 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import app.kin.data.UserPreferences
+import app.kin.domain.BreakPolicy
 import app.kin.domain.Evolution
 import app.kin.domain.Rewards
 import app.kin.features.KinViewModel
 import app.kin.features.PipAvailability
 import app.kin.features.PipFocusState
 import app.kin.services.BreakTimerService
+import app.kin.services.ScrollDetectorService
 
 @Composable
-fun FocusScreen(vm: KinViewModel, pref: UserPreferences, timer: PipFocusState, enterPip: () -> Unit, pipSettings: () -> Unit) {
+fun FocusScreen(
+    vm: KinViewModel,
+    pref: UserPreferences,
+    timer: PipFocusState,
+    enterPip: () -> Unit,
+    pipSettings: () -> Unit
+) {
+    val context = LocalContext.current
+    val palette = KinPalette.current
     val activeBreak by vm.activeBreak.collectAsStateWithLifecycle()
     val latest by vm.latestFocus.collectAsStateWithLifecycle()
     val finished by vm.finishedFocus.collectAsStateWithLifecycle()
     val completedBreak by vm.completedBreakRequest.collectAsStateWithLifecycle()
     val companion by vm.companion.collectAsStateWithLifecycle()
+    val focusBreakCount by vm.focusBreakCount.collectAsStateWithLifecycle()
+    val companionOpts by vm.app.companionMode.flow.collectAsStateWithLifecycle(CompanionModeOptions())
     val stage = Evolution.at(companion?.xp ?: 0)
     var breakTaskId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showBreakSetup by rememberSaveable { mutableStateOf(false) }
+    var showFocusBreakDialog by rememberSaveable { mutableStateOf(false) }
+    var confirmFinishEarly by remember { mutableStateOf(false) }
+
     LaunchedEffect(completedBreak?.id) {
         completedBreak?.let {
-            breakTaskId = it.taskId; showBreakSetup = true; vm.clearCompletedBreakRequest()
+            breakTaskId = it.taskId
+            showBreakSetup = true
+            vm.clearCompletedBreakRequest()
         }
     }
+
     val breakValue = activeBreak
     if (breakValue != null && breakValue.phase in listOf("RUNNING", "PAUSED", "DUE")) {
-        ActiveBreakScreen(vm, breakValue, { vm.chooseBreakFocus(breakValue) })
+        ActiveBreakScreen(
+            vm = vm,
+            value = breakValue,
+            onStart = {
+                if (breakValue.isFocusBreak()) {
+                    vm.action { vm.app.breaks.resumeFocusFromBreak(breakValue.id, breakValue.revision) }
+                } else {
+                    vm.chooseBreakFocus(breakValue)
+                }
+            }
+        )
         return
     }
+
     val session = timer.session?.takeUnless { it.ended }
     val choosingFocus by vm.focusSetupRequested.collectAsStateWithLifecycle()
-    LaunchedEffect(session?.id) { if (session != null) vm.focusSetupRequested.value = false }
-    if (session == null && !choosingFocus) {
-        LazyColumn(Modifier.fillMaxSize().testTag("focus_screen"), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            item { PageTitle("A little focus", "Rest first, or start one small task.") }
+    LaunchedEffect(choosingFocus, session?.id) {
+        if (choosingFocus || session != null) vm.focusSetupRequested.value = false
+    }
+
+    val tasks by vm.tasks.collectAsStateWithLifecycle()
+    val count by vm.sessionCount.collectAsStateWithLifecycle()
+    val recent by vm.timerOptions.collectAsStateWithLifecycle()
+    val options = recent ?: return
+    var minutes by rememberSaveable { mutableStateOf(options.focusMinutes.toString()) }
+    var taskId by rememberSaveable { mutableStateOf(tasks.firstOrNull { it.id == options.taskId && !it.resolved }?.id) }
+    var taskPicked by rememberSaveable { mutableStateOf(false) }
+    var customizeOpen by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(tasks) {
+        if (!taskPicked && taskId == null) taskId = tasks.firstOrNull { it.id == options.taskId && !it.resolved }?.id
+    }
+
+    val selectedMinutes = minutes.toIntOrNull()?.takeIf { it in 1..180 }
+    val targetXp = if (session != null) Rewards.focusForMillis(session.durationMillis) else selectedMinutes?.let(Rewards::focus)
+    val selectedTask = tasks.firstOrNull { it.id == taskId && !it.resolved }
+
+    if (session == null) {
+        val quickTabs = listOf("10" to "10m", "25" to "25m", "45" to "45m")
+        val showCustomCard = customizeOpen || minutes !in listOf("10", "25", "45")
+        LazyColumn(
+            Modifier.fillMaxSize().testTag("focus_screen"),
+            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            item {
+                PageTitle("A little focus", "Small steps. Big changes.", showSparkle = true)
+            }
             finished?.let { value ->
                 item {
                     FocusCompletionCard(
@@ -70,42 +136,142 @@ fun FocusScreen(vm: KinViewModel, pref: UserPreferences, timer: PipFocusState, e
                 }
             }
             item {
-                SoftCard {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Surface(shape = CircleShape, color = MaterialTheme.colorScheme.primaryContainer, modifier = Modifier.size(40.dp)) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.Timer, null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(20.dp))
+                SanctuarySegmentedTabs(
+                    options = quickTabs,
+                    selectedOption = minutes,
+                    onSelect = { minutes = it }
+                )
+            }
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .clickable { customizeOpen = !showCustomCard },
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.8f))
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.Tune,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                Text("Task & custom time", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "${selectedTask?.title ?: "Just a little time for me"} · ${selectedMinutes ?: 0}m",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text("Focus now", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("Longer sessions earn higher XP", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+                            targetXp?.let { XpBadge("+$it XP") }
+                            Icon(
+                                if (showCustomCard) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                contentDescription = if (showCustomCard) "Collapse options" else "Expand options",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
-                    Text("One task. One floating timer. When you finish, a congratulations window celebrates your progress.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = { vm.focusSetupRequested.value = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
-                        Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Choose focus duration")
+                    if (showCustomCard) {
+                        SoftCard {
+                            MinutesPicker(minutes, { minutes = it }, listOf(5, 10, 15, 25, 45), "Focus minutes")
+                            Text(
+                                "Longer completed focus earns higher XP: 5m (+15) · 15m (+35) · 25m (+65) · 45m (+130) · 60m (+190)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            ChoiceList(
+                                "Focus on",
+                                selectedTask?.title ?: "Just a little time for me",
+                                listOf("0" to "Just a little time for me") + tasks.filter { !it.resolved }.map { it.id.toString() to it.title }
+                            ) { taskPicked = true; taskId = it.toLong().takeIf { key -> key > 0 } }
+                        }
                     }
                 }
             }
             item {
-                SoftCard {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Surface(shape = CircleShape, color = KinPalette.current.warningContainer, modifier = Modifier.size(40.dp)) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(Icons.Outlined.Coffee, null, tint = KinPalette.current.warningOnContainer, modifier = Modifier.size(20.dp))
-                            }
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text("Take a scrolling break", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                            Text("Timed break with return prompt", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                ForestPrimaryButton(
+                    label = "Start Focus",
+                    enabled = selectedMinutes != null,
+                    leadingIcon = Icons.Filled.PlayArrow,
+                    onClick = {
+                        vm.action {
+                            val mins = minutes.toInt()
+                            vm.app.timerPreferences.focusChoice(mins, taskId)
+                            vm.repository.startFocus(mins, tasks.firstOrNull { it.id == taskId })
+                            BreakTimerService.start(vm.app)
                         }
                     }
-                    Text("Choose a task to return to. Your timer stays on screen until the break ends.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    FilledTonalButton(onClick = { breakTaskId = latest?.taskId; showBreakSetup = true }, modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp)) {
-                        Text("Plan a scrolling break")
+                )
+            }
+            item {
+                SoftCard {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Surface(shape = CircleShape, color = palette.sandContainer, modifier = Modifier.size(38.dp)) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Outlined.Coffee, null, tint = palette.sandIcon, modifier = Modifier.size(19.dp))
+                            }
+                        }
+                        Text("Take a scrolling break", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    }
+                    Text(
+                        "Choose a task to return to. Your timer stays on screen until the break ends.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    SandSecondaryButton(
+                        label = "Plan a scrolling break",
+                        containerColor = palette.stonePill,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        onClick = { breakTaskId = latest?.taskId; showBreakSetup = true }
+                    )
+                }
+            }
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(24.dp),
+                    border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.7f)),
+                    color = Color.Transparent
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(Brush.horizontalGradient(listOf(palette.sageQuoteStart, palette.sageQuoteEnd)))
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(R.drawable.art_focus_leaves),
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(70.dp).clip(CircleShape)
+                        )
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                "A focused mind builds a better you.",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                KinSparkleIcon(color = MaterialTheme.colorScheme.primary, size = 12.dp, outlined = true)
+                                Text(
+                                    "$count completed sessions",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -113,17 +279,9 @@ fun FocusScreen(vm: KinViewModel, pref: UserPreferences, timer: PipFocusState, e
         if (showBreakSetup) BreakSetupDialog(vm, breakTaskId, { showBreakSetup = false })
         return
     }
-    val tasks by vm.tasks.collectAsStateWithLifecycle()
-    val count by vm.sessionCount.collectAsStateWithLifecycle()
-    val recent by vm.timerOptions.collectAsStateWithLifecycle()
-    val options = recent ?: return
-    var minutes by rememberSaveable { mutableStateOf(options.focusMinutes.toString()) }
-    var taskId by rememberSaveable { mutableStateOf(tasks.firstOrNull { it.id == options.taskId && !it.resolved }?.id) }
-    var taskPicked by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(tasks) { if (!taskPicked && taskId == null) taskId = tasks.firstOrNull { it.id == options.taskId && !it.resolved }?.id }
 
-    val selectedMinutes = minutes.toIntOrNull()?.takeIf { it in 1..180 }
-    val targetXp = if (session != null) Rewards.focusForMillis(session.durationMillis) else selectedMinutes?.let(Rewards::focus)
+    val scrollGuardArmed = ScrollDetectorService.isEnabled(context) && companionOpts.scrollDetectionEnabled
+    val canTakeFocusBreak = focusBreakCount < BreakPolicy.MAX_FOCUS_BREAKS_PER_SESSION
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LazyColumn(
@@ -134,115 +292,85 @@ fun FocusScreen(vm: KinViewModel, pref: UserPreferences, timer: PipFocusState, e
         ) {
             item {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("A little focus", color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    Text(session?.taskTitle ?: "You don't have to do everything. Just be here.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("A little focus", color = MaterialTheme.colorScheme.onBackground, style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
+                    Text(session.taskTitle, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
                 }
-            }
-            if (session == null) {
-                item {
-                    SoftCard {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                            Text("Choose your focus duration", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            targetXp?.let { XpBadge("+$it XP") }
-                        }
-                        MinutesPicker(minutes, { minutes = it }, listOf(5, 10, 15, 25, 45), "Focus minutes")
-                        Text(
-                            "Longer completed focus earns higher XP: 5m (+15) · 15m (+35) · 25m (+65) · 45m (+130) · 60m (+190)",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        ChoiceList(
-                            "Focus on",
-                            tasks.firstOrNull { it.id == taskId }?.title ?: "Just a little time for me",
-                            listOf("0" to "Just a little time for me") + tasks.filter { !it.resolved }.map { it.id.toString() to it.title }
-                        ) { taskPicked = true; taskId = it.toLong().takeIf { key -> key > 0 } }
-                    }
-                }
-                item { TextButton(onClick = { vm.focusSetupRequested.value = false }) { Text("Back to break or focus") } }
             }
             item {
-                val palette = KinPalette.current
-                val millis = if (session != null) timer.remainingMillis else (minutes.toIntOrNull() ?: 0) * 60_000L
+                val millis = timer.remainingMillis
                 val seconds = (millis + 999) / 1000
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(30.dp))
-                        .background(Brush.verticalGradient(listOf(palette.heroStart, palette.heroEnd)))
-                        .padding(vertical = 22.dp, horizontal = 16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                Surface(
+                    shape = RoundedCornerShape(30.dp),
+                    color = Color.Transparent,
+                    border = BorderStroke(1.dp, Color(0xFF284838))
                 ) {
-                    CompanionArt(stage, pref.reducedMotion, Modifier.size(90.dp), if (session?.running == true) CreatureMood.IDLE else CreatureMood.SLEEPING)
-                    Box(Modifier.size(226.dp), contentAlignment = Alignment.Center) {
-                        Surface(
-                            Modifier.fillMaxSize().padding(12.dp),
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.surface,
-                            shadowElevation = 4.dp
-                        ) { }
-                        CircularProgressIndicator(
-                            progress = { if (session != null) (millis.toFloat() / session.durationMillis).coerceIn(0f, 1f) else 1f },
-                            modifier = Modifier.fillMaxSize(),
-                            color = MaterialTheme.colorScheme.primary,
-                            trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
-                            strokeWidth = 9.dp
-                        )
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                "%02d:%02d".format(seconds / 60, seconds % 60),
-                                color = MaterialTheme.colorScheme.primary,
-                                style = MaterialTheme.typography.displayMedium
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .background(Brush.verticalGradient(listOf(palette.heroStart, palette.heroEnd)))
+                            .padding(vertical = 22.dp, horizontal = 16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        if (scrollGuardArmed) {
+                            StatusPill("Focus scroll guard armed", active = true)
+                        }
+                        CompanionArt(stage, pref.reducedMotion, Modifier.size(84.dp), if (session.running) CreatureMood.IDLE else CreatureMood.SLEEPING)
+                        Box(Modifier.size(226.dp), contentAlignment = Alignment.Center) {
+                            Surface(
+                                Modifier.fillMaxSize().padding(12.dp),
+                                shape = CircleShape,
+                                color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                shadowElevation = 4.dp
+                            ) { }
+                            CircularProgressIndicator(
+                                progress = { (millis.toFloat() / session.durationMillis).coerceIn(0f, 1f) },
+                                modifier = Modifier.fillMaxSize(),
+                                color = Color(0xFF173E2C),
+                                trackColor = Color(0x3DFFFFFF),
+                                strokeWidth = 9.dp
                             )
-                            Text(
-                                if (session?.running == false) "Resting for a moment" else "One moment at a time",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            targetXp?.let { XpBadge("Complete for +$it XP") }
+                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    "%02d:%02d".format(seconds / 60, seconds % 60),
+                                    color = Color(0xFF173E2C),
+                                    style = MaterialTheme.typography.displayMedium
+                                )
+                                Text(
+                                    if (!session.running) "Resting for a moment" else "One moment at a time",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = Color(0xFF5B645D)
+                                )
+                                targetXp?.let { XpBadge("Complete for +$it XP", darkStyle = true) }
+                            }
                         }
                     }
                 }
             }
             item {
-                val current = session
-                if (current == null) {
-                    Button(
-                        enabled = selectedMinutes != null,
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    ForestPrimaryButton(
+                        label = if (session.running) "Pause" else "Resume",
+                        leadingIcon = if (session.running) Icons.Outlined.Pause else Icons.Filled.PlayArrow,
                         onClick = {
                             vm.action {
-                                val mins = minutes.toInt()
-                                vm.app.timerPreferences.focusChoice(mins, taskId)
-                                vm.repository.startFocus(mins, tasks.firstOrNull { it.id == taskId })
-                                BreakTimerService.start(vm.app)
+                                if (session.running) vm.repository.pauseFocus(session.id)
+                                else vm.repository.resumeFocus(session.id)
                             }
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)
-                    ) {
-                        Icon(Icons.Outlined.PlayArrow, null)
-                        Spacer(Modifier.width(6.dp))
-                        Text("Start focus")
-                    }
-                } else {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(
-                            onClick = { vm.action { if (current.running) vm.repository.pauseFocus(current.id) else vm.repository.resumeFocus(current.id) } },
-                            modifier = Modifier.weight(1f).heightIn(min = 50.dp)
-                        ) {
-                            Icon(if (current.running) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, null, Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (current.running) "Pause" else "Resume")
                         }
-                        FilledTonalButton(
-                            onClick = { vm.action { vm.repository.stopFocus(current.id) } },
-                            modifier = Modifier.weight(1f).heightIn(min = 50.dp)
-                        ) {
-                            Text("Finish early")
-                        }
+                    )
+                    SandSecondaryButton(
+                        label = if (canTakeFocusBreak) "Take a scrolling break (max 10m)" else "Scrolling break used (1/1)",
+                        enabled = canTakeFocusBreak,
+                        leadingIcon = Icons.Outlined.Coffee,
+                        onClick = { showFocusBreakDialog = true }
+                    )
+                    TextButton(onClick = { confirmFinishEarly = true }) {
+                        Text("Finish early", color = MaterialTheme.colorScheme.error)
                     }
                 }
             }
-            if (session != null) item {
+            item {
                 SoftCard {
                     Text("Floating timer & Picture-in-Picture", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text("Your movable focus timer bubble appears when you switch apps, and a Congratulations window pops up when time is complete.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -266,14 +394,44 @@ fun FocusScreen(vm: KinViewModel, pref: UserPreferences, timer: PipFocusState, e
             item { Text("$count completed sessions · No pressure to keep a streak", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
             item {
                 Text(
-                    "Finishing early saves the interruption without XP. Completion notifications may be delayed by Android battery controls.",
+                    "Finishing early saves the interruption without XP. Mid-focus scrolling breaks are capped at 10 minutes (1 per session, no snooze).",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
             }
         }
     }
-    if (showBreakSetup) BreakSetupDialog(vm, breakTaskId, { showBreakSetup = false })
+
+    if (showFocusBreakDialog) {
+        FocusBreakDialog(
+            onDismiss = { showFocusBreakDialog = false },
+            onStart = { mins ->
+                vm.action {
+                    vm.app.breaks.beginFocusBreak(session.id, mins)
+                    BreakTimerService.start(vm.app)
+                    showFocusBreakDialog = false
+                }
+            }
+        )
+    }
+    if (confirmFinishEarly) {
+        AlertDialog(
+            onDismissRequest = { confirmFinishEarly = false },
+            title = { Text("Are you sure?") },
+            text = { Text("Ending this focus session early awards 0 XP for ${pref.name}. You can pause briefly or keep focusing instead.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmFinishEarly = false
+                    vm.action { vm.repository.stopFocus(session.id) }
+                }) {
+                    Text("Yes, finish early", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmFinishEarly = false }) { Text("Keep focusing") }
+            }
+        )
+    }
 }
 
 @Composable
@@ -283,12 +441,13 @@ fun ChatScreen(vm: KinViewModel, pref: UserPreferences, onBack: () -> Unit = {})
     val list = rememberLazyListState()
     var input by rememberSaveable { mutableStateOf("") }
     var clear by remember { mutableStateOf(false) }
+    val palette = KinPalette.current
     LaunchedEffect(messages.size) { if (messages.isNotEmpty()) list.animateScrollToItem(messages.size) }
-    Column(Modifier.fillMaxSize()) {
-        Surface(color = MaterialTheme.colorScheme.surface, tonalElevation = 1.dp) {
+    Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+        Surface(color = MaterialTheme.colorScheme.surfaceBright, tonalElevation = 0.dp) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 IconButton(onClick = onBack) {
-                    Icon(androidx.compose.material.icons.Icons.AutoMirrored.Outlined.ArrowBack, "Back")
+                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
                 }
                 CompanionArt(Evolution.at(companion?.xp ?: 0), true, Modifier.size(46.dp))
                 Column(Modifier.weight(1f)) {
@@ -300,7 +459,7 @@ fun ChatScreen(vm: KinViewModel, pref: UserPreferences, onBack: () -> Unit = {})
                 }
             }
         }
-        HorizontalDivider(color = KinPalette.current.cardBorder.copy(alpha = 0.6f))
+        HorizontalDivider(color = palette.cardBorder.copy(alpha = 0.7f))
         LazyColumn(
             Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
             state = list,
@@ -324,14 +483,14 @@ fun ChatScreen(vm: KinViewModel, pref: UserPreferences, onBack: () -> Unit = {})
                     Surface(
                         Modifier.widthIn(max = 304.dp),
                         shape = shape,
-                        color = if (message.fromUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
-                        border = if (message.fromUser) null else BorderStroke(1.dp, KinPalette.current.cardBorder)
+                        color = if (message.fromUser) palette.sandContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
+                        border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.75f))
                     ) {
                         Column(Modifier.padding(16.dp)) {
                             Text(
                                 if (message.fromUser) "You" else pref.name,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = if (message.fromUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
+                                color = if (message.fromUser) palette.sandIcon else MaterialTheme.colorScheme.primary
                             )
                             Spacer(Modifier.height(5.dp))
                             Text(message.text, style = MaterialTheme.typography.bodyMedium)
@@ -340,7 +499,7 @@ fun ChatScreen(vm: KinViewModel, pref: UserPreferences, onBack: () -> Unit = {})
                 }
             }
         }
-        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surface).padding(horizontal = 16.dp, vertical = 10.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceBright).padding(horizontal = 16.dp, vertical = 10.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Overwhelmed", "Exhausted", "Distracted").forEach { feeling ->
                     SuggestionChip(onClick = { vm.send("I'm ${feeling.lowercase()}") }, label = { Text(feeling) })
@@ -358,6 +517,10 @@ fun ChatScreen(vm: KinViewModel, pref: UserPreferences, onBack: () -> Unit = {})
                 FilledIconButton(
                     onClick = { vm.send(input); input = "" },
                     enabled = input.isNotBlank(),
+                    colors = IconButtonDefaults.filledIconButtonColors(
+                        containerColor = palette.forestStart,
+                        contentColor = Color.White
+                    ),
                     modifier = Modifier.size(48.dp)
                 ) {
                     Icon(Icons.AutoMirrored.Outlined.Send, "Send message")

@@ -8,8 +8,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.os.Build
 import android.os.PowerManager
 import android.os.SystemClock
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.util.DisplayMetrics
 import android.view.Gravity
@@ -35,17 +39,24 @@ import androidx.lifecycle.*
 import androidx.savedstate.*
 import app.kin.KinApplication
 import app.kin.MainActivity
+import app.kin.data.BreakSession
 import app.kin.data.CompanionModeOptions
+import app.kin.data.FocusSession
 import app.kin.data.UserPreferences
+import app.kin.domain.AlertPolicy
+import app.kin.domain.BreakPolicy
 import app.kin.domain.Evolution
+import app.kin.domain.FocusScrollGuardTracker
 import app.kin.domain.ScrollAlert
 import app.kin.domain.ScrollSessionTracker
 import app.kin.ui.KinTheme
+import app.kin.ui.ScrollAlertKind
 import app.kin.ui.ScrollAlertPanel
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import java.lang.ref.WeakReference
+import java.time.LocalTime
 
 data class ScrollDetectorStatus(
     val connected: Boolean = false,
@@ -56,8 +67,10 @@ data class ScrollDetectorStatus(
 
 /**
  * Offline AccessibilityService that listens strictly to scroll & window-change events
- * (never reading window content) and surfaces a persistent interrupting reminder window
- * when scrolling exceeds the user's chosen duration threshold so they can start a focus timer.
+ * (never reading window content) and surfaces a persistent interrupting reminder window:
+ * - In idle mode: alerts after continuous scrolling past the user's configured limit.
+ * - In Focus Mode (or paused timers): acts as a fast Focus Scroll Guard that interrupts
+ *   distracting scrolling right away and lets the user return to focus or take a max 10-min break.
  */
 class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedStateRegistryOwner {
     private val registry = LifecycleRegistry(this)
@@ -72,13 +85,17 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
     private var prefs by mutableStateOf(UserPreferences())
     private var stage by mutableStateOf(Evolution.EGG)
     private var tracker = ScrollSessionTracker(10 * 60_000L)
+    private val focusGuard = FocusScrollGuardTracker()
+    private val pausedBreakGuard = FocusScrollGuardTracker()
     private var sessionEndingPackages: Set<String> = emptySet()
     private var passthroughPackages: Set<String> = emptySet()
     private var ignoredScrollPackages: Set<String> = emptySet()
-    private var timerBusy = false
-    private var activeBreakBusy = false
+    private var activeFocusSession by mutableStateOf<FocusSession?>(null)
+    private var activeBreakSession by mutableStateOf<BreakSession?>(null)
+    private var activeFocusBreakCount by mutableIntStateOf(0)
 
     private var activeAlert by mutableStateOf<ScrollAlert?>(null)
+    private var activeAlertKind by mutableStateOf(ScrollAlertKind.IDLE)
     private var activeAppLabel by mutableStateOf("")
     private var root: FrameLayout? = null
     private var attached = false
@@ -102,7 +119,10 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                     tracker.setThresholdMillis(mode.scrollThresholdMinutes * 60_000L)
                 }
                 if (!mode.scrollDetectionEnabled) {
-                    tracker.reset(SystemClock.elapsedRealtime())
+                    val now = SystemClock.elapsedRealtime()
+                    tracker.reset(now)
+                    focusGuard.reset(now)
+                    pausedBreakGuard.reset(now)
                     dismissOverlay()
                 }
                 updateStatus()
@@ -118,13 +138,50 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
         }
         scope.launch {
             combine(app.database.dao().activeFocus(), app.database.dao().activeBreak()) { focus, rest ->
-                (focus != null) to (rest?.phase in listOf("RUNNING", "PAUSED", "DUE"))
-            }.collect { (hasFocus, hasBreak) ->
-                timerBusy = hasFocus || hasBreak
-                activeBreakBusy = hasBreak
-                if (timerBusy) {
-                    tracker.reset(SystemClock.elapsedRealtime())
-                    dismissOverlay()
+                focus?.takeIf { !it.ended } to rest?.takeIf { it.phase in listOf("RUNNING", "PAUSED", "DUE") }
+            }.collect { (focus, rest) ->
+                val now = SystemClock.elapsedRealtime()
+                activeFocusSession = focus
+                activeBreakSession = rest
+                focusGuard.bindSession(focus?.id, now)
+                activeFocusBreakCount = if (focus != null) app.database.dao().focusBreakCount(focus.id) else 0
+
+                when {
+                    rest?.phase in listOf("RUNNING", "DUE") -> {
+                        tracker.reset(now)
+                        focusGuard.reset(now)
+                        pausedBreakGuard.reset(now)
+                        if (activeAlert?.packageName !in listOf("preview", "preview_focus")) {
+                            dismissOverlay()
+                        }
+                    }
+                    rest?.phase == "PAUSED" -> {
+                        tracker.reset(now)
+                        focusGuard.reset(now)
+                        if (activeAlertKind != ScrollAlertKind.BREAK_PAUSED &&
+                            activeAlert?.packageName !in listOf("preview", "preview_focus")
+                        ) {
+                            dismissOverlay()
+                        }
+                    }
+                    focus != null -> {
+                        tracker.reset(now)
+                        pausedBreakGuard.reset(now)
+                        if (activeAlertKind !in listOf(ScrollAlertKind.FOCUS_ACTIVE, ScrollAlertKind.FOCUS_PAUSED) &&
+                            activeAlert?.packageName !in listOf("preview", "preview_focus")
+                        ) {
+                            dismissOverlay()
+                        }
+                    }
+                    else -> {
+                        focusGuard.reset(now)
+                        pausedBreakGuard.reset(now)
+                        if (activeAlertKind != ScrollAlertKind.IDLE &&
+                            activeAlert?.packageName !in listOf("preview", "preview_focus")
+                        ) {
+                            dismissOverlay()
+                        }
+                    }
                 }
                 updateStatus()
             }
@@ -132,12 +189,12 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
         scope.launch {
             var wasResumed = KinVisibility.resumed.value
             KinVisibility.resumed.collect { resumed ->
-                // Dismiss a real scroll alert only when the user genuinely switches from another
-                // app into KIN's Activity — never when KIN's own overlay window attaches, and
-                // never when testing the preview popup from inside KIN Settings.
                 if (resumed && !wasResumed) {
-                    tracker.reset(SystemClock.elapsedRealtime())
-                    if (activeAlert?.packageName != "preview") {
+                    val now = SystemClock.elapsedRealtime()
+                    tracker.resetAll(now)
+                    focusGuard.reset(now)
+                    pausedBreakGuard.reset(now)
+                    if (activeAlert?.packageName !in listOf("preview", "preview_focus")) {
                         dismissOverlay()
                     }
                 }
@@ -147,7 +204,7 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
         }
         scope.launch {
             while (isActive) {
-                delay(5_000L)
+                delay(4_000L)
                 periodicCheck()
             }
         }
@@ -156,40 +213,61 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         val ev = event ?: return
-        // While the interrupting scroll window is on screen, ignore all incoming accessibility
-        // events (including TYPE_WINDOW_STATE_CHANGED emitted by our own overlay window) so the
-        // popup stays locked on screen until the user chooses an action.
         if (attached) return
-        if (!options.scrollDetectionEnabled || timerBusy || isScreenLocked()) return
-        if (KinVisibility.resumed.value || BreakPromptVisibility.visible.value || PipVisibility.visible.value) return
+        if (!options.scrollDetectionEnabled || isScreenLocked()) return
+        if (BreakPromptVisibility.modalVisible.value) return
 
+        val rest = activeBreakSession
+        val focus = activeFocusSession
+        if (rest?.phase in listOf("RUNNING", "DUE")) return
+
+        val inKinWithoutPip = KinVisibility.resumed.value && !PipVisibility.visible.value
         val pkg = ev.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
         val now = SystemClock.elapsedRealtime()
-        if (ev.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-            tracker.onWindowChanged(
-                packageName = pkg,
-                nowElapsed = now,
-                sessionEndingPackages = sessionEndingPackages,
-                passthroughPackages = passthroughPackages
-            )
-        } else if (ev.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-            val alert = tracker.onScroll(
-                packageName = pkg,
-                nowElapsed = now,
-                monitorAllApps = options.scrollAllApps,
-                selectedApps = options.selectedApps,
-                ignoredPackages = ignoredScrollPackages,
-                excludedApps = options.scrollExcludedApps
-            )
-            if (alert != null) {
-                showAlert(alert)
+
+        when {
+            rest?.phase == "PAUSED" -> {
+                if (inKinWithoutPip) return
+                if (ev.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                    pausedBreakGuard.onWindowChanged(pkg, now, sessionEndingPackages, passthroughPackages)
+                } else if (ev.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+                    val alert = pausedBreakGuard.onScroll(pkg, now, ignoredScrollPackages)
+                    if (alert != null) showAlert(alert, ScrollAlertKind.BREAK_PAUSED)
+                }
+            }
+            focus != null -> {
+                if (inKinWithoutPip) return
+                if (ev.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                    focusGuard.onWindowChanged(pkg, now, sessionEndingPackages, passthroughPackages)
+                } else if (ev.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+                    val alert = focusGuard.onScroll(pkg, now, ignoredScrollPackages)
+                    if (alert != null) {
+                        val kind = if (focus.running) ScrollAlertKind.FOCUS_ACTIVE else ScrollAlertKind.FOCUS_PAUSED
+                        showAlert(alert, kind)
+                    }
+                }
+            }
+            else -> {
+                if (KinVisibility.resumed.value || PipVisibility.visible.value) return
+                if (ev.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+                    tracker.onWindowChanged(pkg, now, sessionEndingPackages, passthroughPackages)
+                } else if (ev.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+                    val alert = tracker.onScroll(
+                        packageName = pkg,
+                        nowElapsed = now,
+                        monitorAllApps = options.scrollAllApps,
+                        selectedApps = options.selectedApps,
+                        ignoredPackages = ignoredScrollPackages,
+                        excludedApps = options.scrollExcludedApps
+                    )
+                    if (alert != null) showAlert(alert, ScrollAlertKind.IDLE)
+                }
             }
         }
     }
 
     override fun onInterrupt() {
-        // Android calls onInterrupt() strictly to halt spoken/audio feedback (e.g. when media
-        // focus changes in video feeds). Never reset the scroll session or dismiss the overlay here.
+        // Android calls onInterrupt() strictly to halt spoken/audio feedback. Never reset state here.
     }
 
     private fun periodicCheck() {
@@ -198,17 +276,44 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
             return
         }
         val now = SystemClock.elapsedRealtime()
-        if (!options.scrollDetectionEnabled || timerBusy || isScreenLocked()) {
+        if (!options.scrollDetectionEnabled || isScreenLocked()) {
             tracker.reset(now)
+            focusGuard.reset(now)
+            pausedBreakGuard.reset(now)
             updateStatus()
             return
         }
-        if (KinVisibility.resumed.value || BreakPromptVisibility.visible.value || PipVisibility.visible.value) {
+        if (BreakPromptVisibility.modalVisible.value) {
             updateStatus()
             return
         }
-        val alert = tracker.checkAlert(now)
-        if (alert != null) showAlert(alert)
+        val rest = activeBreakSession
+        val focus = activeFocusSession
+        if (rest?.phase in listOf("RUNNING", "DUE")) {
+            updateStatus()
+            return
+        }
+        val inKinWithoutPip = KinVisibility.resumed.value && !PipVisibility.visible.value
+        when {
+            rest?.phase == "PAUSED" -> {
+                if (!inKinWithoutPip) {
+                    pausedBreakGuard.checkAlert(now)?.let { showAlert(it, ScrollAlertKind.BREAK_PAUSED) }
+                }
+            }
+            focus != null -> {
+                if (!inKinWithoutPip) {
+                    focusGuard.checkAlert(now)?.let {
+                        val kind = if (focus.running) ScrollAlertKind.FOCUS_ACTIVE else ScrollAlertKind.FOCUS_PAUSED
+                        showAlert(it, kind)
+                    }
+                }
+            }
+            else -> {
+                if (!KinVisibility.resumed.value && !PipVisibility.visible.value) {
+                    tracker.checkAlert(now)?.let { showAlert(it, ScrollAlertKind.IDLE) }
+                }
+            }
+        }
         updateStatus()
     }
 
@@ -233,8 +338,6 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
             }
         }
 
-        // Note: packageName is treated as passthrough for accessibility window events so KIN's own
-        // overlays/toasts never reset active sessions; actual KIN foreground entry is tracked via KinVisibility.resumed.
         val passthrough = mutableSetOf(
             packageName,
             "com.android.systemui",
@@ -264,16 +367,40 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
 
     fun triggerPreview() {
         val mins = options.scrollThresholdMinutes
-        showAlert(ScrollAlert("preview", mins, 25), previewLabel = "your scrolling feed")
+        showAlert(ScrollAlert("preview", mins, 25), ScrollAlertKind.IDLE, previewLabel = "your scrolling feed")
     }
 
-    private fun showAlert(alert: ScrollAlert, previewLabel: String? = null) {
-        if (alert.packageName != "preview" && (BreakPromptVisibility.visible.value || PipVisibility.visible.value)) {
+    fun triggerFocusGuardPreview() {
+        showAlert(ScrollAlert("preview_focus", 0, 4, 15), ScrollAlertKind.FOCUS_ACTIVE, previewLabel = "your social feed")
+    }
+
+    private fun nudgeHaptic() {
+        if (AlertPolicy.silent(prefs.alertMode, LocalTime.now().hour, prefs.quietStart, prefs.quietEnd)) return
+        runCatching {
+            val effect = VibrationEffect.createOneShot(90L, VibrationEffect.DEFAULT_AMPLITUDE)
+            if (Build.VERSION.SDK_INT >= 31) {
+                getSystemService(VibratorManager::class.java)?.defaultVibrator?.vibrate(effect)
+            } else {
+                @Suppress("DEPRECATION")
+                getSystemService(Vibrator::class.java)?.vibrate(effect)
+            }
+        }
+    }
+
+    private fun showAlert(alert: ScrollAlert, kind: ScrollAlertKind, previewLabel: String? = null) {
+        val isPreview = alert.packageName in listOf("preview", "preview_focus")
+        if (!isPreview && BreakPromptVisibility.modalVisible.value) {
             tracker.clearPending()
+            focusGuard.clearPending()
+            pausedBreakGuard.clearPending()
             return
         }
         activeAlert = alert
+        activeAlertKind = kind
         activeAppLabel = previewLabel ?: resolveAppLabel(alert.packageName)
+        if (!isPreview && kind != ScrollAlertKind.IDLE) {
+            nudgeHaptic()
+        }
         attachOverlay()
         updateStatus()
     }
@@ -298,13 +425,15 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                         KinTheme(prefs.darkMode) {
                             val alert = activeAlert
                             if (alert != null) {
-                                val isPreview = alert.packageName == "preview"
+                                val isPreview = alert.packageName in listOf("preview", "preview_focus")
+                                val kind = activeAlertKind
+                                val focusSession = activeFocusSession
+                                val breakSession = activeBreakSession
                                 Box(
                                     Modifier
                                         .fillMaxSize()
-                                        .background(Color.Black.copy(alpha = 0.62f))
+                                        .background(Color.Black.copy(alpha = 0.65f))
                                         .pointerInput(Unit) {
-                                            // Consume all backdrop touches so the scrolling feed underneath is completely blocked.
                                             awaitEachGesture {
                                                 val event = awaitPointerEvent()
                                                 event.changes.forEach { it.consume() }
@@ -314,15 +443,27 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Box(Modifier.widthIn(max = 344.dp)) {
-                                        val canExclude = options.scrollAllApps && !isPreview
+                                        val canExclude = kind == ScrollAlertKind.IDLE && options.scrollAllApps && !isPreview
+                                        val focusTaskTitle = focusSession?.taskTitle ?: breakSession?.taskTitle ?: "your focus task"
+                                        val focusRemMillis = focusSession?.let { app.repository.remaining(it) } ?: (20 * 60_000L)
+                                        val catchCount = if (kind == ScrollAlertKind.BREAK_PAUSED) pausedBreakGuard.catchCount else focusGuard.catchCount
+                                        val canTakeBreak = (focusSession != null || isPreview) &&
+                                            activeFocusBreakCount < BreakPolicy.MAX_FOCUS_BREAKS_PER_SESSION
                                         ScrollAlertPanel(
                                             companionName = prefs.name,
                                             appLabel = activeAppLabel,
                                             minutes = alert.elapsedMinutes,
+                                            seconds = alert.elapsedSeconds,
                                             stage = stage,
                                             reducedMotion = prefs.reducedMotion,
                                             isPreview = isPreview,
                                             maxHeight = maxHeight,
+                                            alertKind = kind,
+                                            focusTaskTitle = focusTaskTitle,
+                                            focusRemainingMillis = focusRemMillis,
+                                            focusCatchCount = catchCount,
+                                            canTakeFocusBreak = canTakeBreak,
+                                            canSnoozeIdle = tracker.canSnooze(),
                                             onSetFocus = {
                                                 if (!isPreview) tracker.reset(SystemClock.elapsedRealtime())
                                                 dismissOverlay()
@@ -347,7 +488,51 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                                                     dismissOverlay()
                                                     scope.launch { app.companionMode.excludeScrollApp(pkg, true) }
                                                 }
-                                            } else null
+                                            } else null,
+                                            onReturnToFocus = {
+                                                if (!isPreview) {
+                                                    focusGuard.cooldownAfterAction(SystemClock.elapsedRealtime())
+                                                    focusSession?.let { s ->
+                                                        if (!s.running) scope.launch { app.repository.resumeFocus(s.id) }
+                                                    }
+                                                }
+                                                dismissOverlay()
+                                                openKin("focus")
+                                            },
+                                            onTakeFocusBreak = { mins ->
+                                                if (!isPreview) {
+                                                    val session = focusSession
+                                                    if (session != null) {
+                                                        focusGuard.reset(SystemClock.elapsedRealtime())
+                                                        scope.launch {
+                                                            runCatching {
+                                                                app.breaks.beginFocusBreak(session.id, mins)
+                                                                BreakTimerService.start(app)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                dismissOverlay()
+                                            },
+                                            onAllowFocusWorkApp = {
+                                                if (!isPreview) {
+                                                    focusGuard.allowAppForSession(alert.packageName, SystemClock.elapsedRealtime())
+                                                }
+                                                dismissOverlay()
+                                            },
+                                            onResumePausedBreak = {
+                                                if (!isPreview) {
+                                                    val rest = breakSession
+                                                    if (rest != null) {
+                                                        pausedBreakGuard.reset(SystemClock.elapsedRealtime())
+                                                        scope.launch {
+                                                            app.breaks.resume(rest.id, rest.revision)
+                                                            BreakTimerService.start(app)
+                                                        }
+                                                    }
+                                                }
+                                                dismissOverlay()
+                                            }
                                         )
                                     }
                                 }
@@ -379,16 +564,21 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
         } catch (_: RuntimeException) {
             attached = false
             val alert = activeAlert
-            tracker.fallbackCooldown(SystemClock.elapsedRealtime())
+            val now = SystemClock.elapsedRealtime()
+            when (activeAlertKind) {
+                ScrollAlertKind.IDLE -> tracker.fallbackCooldown(now)
+                ScrollAlertKind.BREAK_PAUSED -> pausedBreakGuard.cooldownAfterAction(now)
+                else -> focusGuard.cooldownAfterAction(now)
+            }
             activeAlert = null
             alert?.let {
-                Notifications.show(
-                    this,
-                    22099,
-                    "You've been scrolling for more than ${it.elapsedMinutes} min",
-                    "Tap to set a focus timer in KIN.",
-                    "focus"
-                )
+                val title = if (activeAlertKind == ScrollAlertKind.IDLE)
+                    "You've been scrolling for more than ${it.elapsedMinutes} min"
+                    else "You're scrolling instead of focusing"
+                val body = if (activeAlertKind == ScrollAlertKind.IDLE)
+                    "Tap to set a focus timer in KIN."
+                    else "Return to KIN focus mode or start a max 10-minute scrolling break."
+                Notifications.show(this, 22099, title, body, "focus")
             }
         }
     }
@@ -396,6 +586,8 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
     private fun dismissOverlay() {
         activeAlert = null
         tracker.clearPending()
+        focusGuard.clearPending()
+        pausedBreakGuard.clearPending()
         if (attached) {
             try { root?.let { windows.removeView(it) } } catch (_: RuntimeException) { }
             attached = false
@@ -421,7 +613,9 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
     }
 
     private fun updateStatus() {
-        val active = options.scrollDetectionEnabled && !timerBusy
+        val rest = activeBreakSession
+        val focus = activeFocusSession
+        val active = options.scrollDetectionEnabled && rest?.phase !in listOf("RUNNING", "DUE")
         status.value = ScrollDetectorStatus(
             connected = true,
             monitoring = active,
@@ -429,8 +623,9 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
             message = when {
                 attached -> "Scroll interruption window is showing"
                 !options.scrollDetectionEnabled -> "Accessibility connected · scroll alerts paused"
-                activeBreakBusy -> "Planned scrolling break active · auto alerts resting"
-                timerBusy -> "Focus timer active · scroll detection resting"
+                rest?.phase in listOf("RUNNING", "DUE") -> "Timed scrolling break active · break timer in charge"
+                rest?.phase == "PAUSED" -> "Break paused · watching for scrolling"
+                focus != null -> "Focus scroll guard active · catches scrolling fast"
                 options.scrollAllApps -> {
                     val excludedNote = if (options.scrollExcludedApps.isNotEmpty()) " (${options.scrollExcludedApps.size} excluded)" else ""
                     "Active · interrupts after ${options.scrollThresholdMinutes} min$excludedNote"
@@ -444,6 +639,7 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         val preservedAlert = activeAlert
+        val preservedKind = activeAlertKind
         val preservedLabel = activeAppLabel
         if (attached) {
             try { root?.let { windows.removeView(it) } } catch (_: RuntimeException) { }
@@ -451,6 +647,7 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
             root = null
             if (preservedAlert != null) {
                 activeAlert = preservedAlert
+                activeAlertKind = preservedKind
                 activeAppLabel = preservedLabel
                 attachOverlay()
             }
@@ -489,6 +686,12 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
         fun preview(): Boolean {
             val service = instance?.get() ?: return false
             service.triggerPreview()
+            return true
+        }
+
+        fun previewFocusGuard(): Boolean {
+            val service = instance?.get() ?: return false
+            service.triggerFocusGuardPreview()
             return true
         }
     }

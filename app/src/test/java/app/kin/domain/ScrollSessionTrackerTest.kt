@@ -136,4 +136,76 @@ class ScrollSessionTrackerTest {
         assertNull(tracker.onScroll("com.app.feed", 369_000L, true, emptySet(), ignoredScroll))
         assertNotNull(tracker.onScroll("com.app.feed", 370_000L, true, emptySet(), ignoredScroll))
     }
+
+    @Test fun idleTrackerEnforcesTwoSnoozeLimitUntilResetAll() {
+        val tracker = ScrollSessionTracker(thresholdMillis = 60_000L, minScrollEvents = 2, maxIdleSnoozes = 2)
+        assertTrue(tracker.canSnooze())
+        tracker.snooze(10_000L, 5)
+        assertTrue(tracker.canSnooze())
+        assertEquals(1, tracker.snoozesUsed)
+        tracker.snooze(400_000L, 5)
+        assertFalse(tracker.canSnooze())
+        assertEquals(2, tracker.snoozesUsed)
+        tracker.resetAll(500_000L)
+        assertTrue(tracker.canSnooze())
+        assertEquals(0, tracker.snoozesUsed)
+    }
+
+    @Test fun focusGuardTriggersAfterTwelveSecondsAndThreeScrollEvents() {
+        val guard = FocusScrollGuardTracker()
+        guard.bindSession(1L, 0L)
+        assertNull(guard.onScroll("com.instagram.android", 0L, ignoredScroll))
+        assertNull(guard.onScroll("com.instagram.android", 6_000L, ignoredScroll))
+        assertNull(guard.onScroll("com.instagram.android", 11_999L, ignoredScroll))
+        val alert = guard.onScroll("com.instagram.android", 12_000L, ignoredScroll)
+        assertNotNull(alert)
+        assertEquals("com.instagram.android", alert!!.packageName)
+        assertTrue(alert.elapsedSeconds >= 12)
+        assertEquals(1, guard.catchCount)
+    }
+
+    @Test fun focusGuardDoesNotTriggerWithFewerThanThreeScrollEvents() {
+        val guard = FocusScrollGuardTracker()
+        guard.bindSession(1L, 0L)
+        assertNull(guard.onScroll("com.example.reader", 0L, ignoredScroll))
+        assertNull(guard.onScroll("com.example.reader", 5_000L, ignoredScroll))
+        assertNull(guard.checkAlert(20_000L))
+        assertEquals(0, guard.catchCount)
+    }
+
+    @Test fun focusGuardSessionAllowlistSuppressesUntilNewFocusSession() {
+        val guard = FocusScrollGuardTracker()
+        guard.bindSession(10L, 0L)
+        guard.allowAppForSession("com.docs.app", 1_000L)
+        assertTrue(guard.isAppAllowed("com.docs.app"))
+        assertNull(guard.onScroll("com.docs.app", 2_000L, ignoredScroll))
+        assertNull(guard.onScroll("com.docs.app", 10_000L, ignoredScroll))
+        assertNull(guard.onScroll("com.docs.app", 20_000L, ignoredScroll))
+
+        guard.bindSession(11L, 30_000L)
+        assertFalse(guard.isAppAllowed("com.docs.app"))
+        assertNull(guard.onScroll("com.docs.app", 30_000L, ignoredScroll))
+        assertNull(guard.onScroll("com.docs.app", 36_000L, ignoredScroll))
+        val alert = guard.onScroll("com.docs.app", 42_500L, ignoredScroll)
+        assertNotNull(alert)
+        assertEquals(1, guard.catchCount)
+    }
+
+    @Test fun focusGuardIncrementsCatchCountAndAppliesThirtySecondCooldown() {
+        val guard = FocusScrollGuardTracker()
+        guard.bindSession(2L, 0L)
+        guard.onScroll("com.reddit.frontpage", 0L, ignoredScroll)
+        guard.onScroll("com.reddit.frontpage", 6_000L, ignoredScroll)
+        assertNotNull(guard.onScroll("com.reddit.frontpage", 12_500L, ignoredScroll))
+        assertEquals(1, guard.catchCount)
+
+        guard.cooldownAfterAction(13_000L)
+        guard.onScroll("com.reddit.frontpage", 20_000L, ignoredScroll)
+        guard.onScroll("com.reddit.frontpage", 28_000L, ignoredScroll)
+        assertNull(guard.onScroll("com.reddit.frontpage", 42_999L, ignoredScroll))
+
+        val secondCatch = guard.onScroll("com.reddit.frontpage", 43_000L, ignoredScroll)
+        assertNotNull(secondCatch)
+        assertEquals(2, guard.catchCount)
+    }
 }

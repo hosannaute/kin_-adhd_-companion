@@ -158,13 +158,19 @@ class KinRepository(private val context: Context, private val db: KinDatabase, p
 
     suspend fun stopFocus(id: Long) {
         refreshFocus(id)
+        var cancelledBreakId: Long? = null
         db.withTransaction {
             val session = dao.session(id) ?: return@withTransaction
             if (!session.ended) {
                 dao.updateSession(session.copy(ended = true, running = false, remainingMillis = remaining(session)))
                 finishBreakCycle(id, completed = false)
+                dao.activeFocusBreak(id)?.let { activeBreak ->
+                    dao.updateBreak(activeBreak.copy(phase = "STOPPED", revision = activeBreak.revision + 1))
+                    cancelledBreakId = activeBreak.id
+                }
             }
         }
+        cancelledBreakId?.let(scheduler::cancelBreak)
         scheduler.cancelFocus(id)
     }
 

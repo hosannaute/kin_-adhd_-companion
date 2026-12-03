@@ -24,6 +24,10 @@ class KinViewModel(val app: KinApplication) : ViewModel() {
     val subtasks = repository.dao.subtasks().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val companion = repository.dao.companion().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
     val focus = repository.dao.activeFocus().stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val focusBreakCount = focus.flatMapLatest { session ->
+        if (session != null) repository.dao.observeFocusBreakCount(session.id) else flowOf(0)
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0)
     val activeBreak = repository.dao.activeBreak().stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val latestFocus = repository.dao.latestFocus().stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val messages = repository.dao.messages().stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -32,6 +36,7 @@ class KinViewModel(val app: KinApplication) : ViewModel() {
     val preferences = app.preferences.flow.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val permissionSetupReviewed = app.preferences.permissionSetupReviewed.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     val focusSetupRequested = MutableStateFlow(false)
+    val focusBreakSetupRequested = MutableStateFlow(false)
     val timerOptions = app.timerPreferences.flow.stateIn(viewModelScope, SharingStarted.Eagerly, null)
     private val _breakFocusRequest = MutableStateFlow<BreakEntry?>(null)
     val breakFocusRequest = _breakFocusRequest.asStateFlow()

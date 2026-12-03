@@ -45,6 +45,9 @@ interface KinDao {
     suspend fun currentBreak(): BreakSession?
     @Query("SELECT * FROM break_sessions WHERE id = :id") suspend fun breakSession(id: Long): BreakSession?
     @Query("SELECT * FROM break_sessions WHERE focusSessionId = :id AND phase = 'FOCUSING'") suspend fun breakForFocus(id: Long): BreakSession?
+    @Query("SELECT COUNT(*) FROM break_sessions WHERE focusSessionId = :focusId AND phase != 'FOCUSING'") suspend fun focusBreakCount(focusId: Long): Int
+    @Query("SELECT COUNT(*) FROM break_sessions WHERE focusSessionId = :focusId AND phase != 'FOCUSING'") fun observeFocusBreakCount(focusId: Long): Flow<Int>
+    @Query("SELECT * FROM break_sessions WHERE focusSessionId = :focusId AND phase IN ('RUNNING','PAUSED','DUE') ORDER BY id DESC LIMIT 1") suspend fun activeFocusBreak(focusId: Long): BreakSession?
     @Insert suspend fun insertBreak(value: BreakSession): Long
     @Update suspend fun updateBreak(value: BreakSession)
     @Query("SELECT * FROM messages ORDER BY id") fun messages(): Flow<List<ConversationMessage>>

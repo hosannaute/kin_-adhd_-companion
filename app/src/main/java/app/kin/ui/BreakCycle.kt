@@ -124,6 +124,47 @@ fun BreakSetupDialog(vm: KinViewModel, initialTaskId: Long? = null, onDismiss: (
 }
 
 @Composable
+fun FocusBreakDialog(onDismiss: () -> Unit, onStart: (Int) -> Unit) {
+    var minutes by rememberSaveable { mutableStateOf("5") }
+    var saving by remember { mutableStateOf(false) }
+    val valid = !saving && minutes.toIntOrNull() in 1..BreakPolicy.MAX_FOCUS_BREAK_MINUTES
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Take a scrolling break") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Your focus session will pause while you rest. Strict focus rules: max ${BreakPolicy.MAX_FOCUS_BREAK_MINUTES} minutes, 1 break per session, and no snooze.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                MinutesPicker(
+                    minutes,
+                    { minutes = it },
+                    listOf(3, 5, 10),
+                    "Break minutes (1–${BreakPolicy.MAX_FOCUS_BREAK_MINUTES})",
+                    maxMinutes = BreakPolicy.MAX_FOCUS_BREAK_MINUTES
+                )
+                Text(
+                    "At 00:00, your return-to-focus prompt will appear and sound an alert so you can jump right back in.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = valid,
+                onClick = {
+                    saving = true
+                    onStart(minutes.toInt())
+                }
+            ) { Text("Begin break") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } }
+    )
+}
+
+@Composable
 fun ActiveBreakScreen(vm: KinViewModel, value: BreakSession, onStart: () -> Unit) {
     val pref by vm.preferences.collectAsStateWithLifecycle()
     val options = pref ?: return
@@ -131,6 +172,8 @@ fun ActiveBreakScreen(vm: KinViewModel, value: BreakSession, onStart: () -> Unit
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val status by BreakTimerService.status.collectAsStateWithLifecycle()
     val companion by vm.companion.collectAsStateWithLifecycle()
+    val isFocusBreak = value.isFocusBreak()
+    val palette = KinPalette.current
     LaunchedEffect(value, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
@@ -143,28 +186,59 @@ fun ActiveBreakScreen(vm: KinViewModel, value: BreakSession, onStart: () -> Unit
     val windowAllowed by rememberWindowPermission()
     Column(Modifier.fillMaxSize().testTag("break_screen").verticalScroll(rememberScrollState()).padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        PageTitle("Your scrolling break", "Rest now. Return with one small step.")
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Brush.verticalGradient(listOf(
-            MaterialTheme.colorScheme.primaryContainer, MaterialTheme.colorScheme.surfaceVariant))).padding(24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        PageTitle(
+            if (isFocusBreak) "Your mid-focus break" else "Your scrolling break",
+            if (isFocusBreak) "Brief rest. Your focus session is paused." else "Rest now. Return with one small step."
+        )
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Brush.verticalGradient(listOf(palette.heroStart, palette.heroEnd))).padding(24.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
             CompanionArt(Evolution.at(companion?.xp ?: 0), true, Modifier.size(80.dp), CreatureMood.WAVING)
-            Text(if (value.phase == "DUE") "Time to return" else BreakNotifications.format(left), style = MaterialTheme.typography.displayMedium,
-                color = MaterialTheme.colorScheme.onPrimaryContainer)
-            Text(when(value.phase) { "PAUSED" -> "Break paused"; "DUE" -> "Choose your focus time when you're ready."; else -> "Your timer stays on screen while you scroll." },
-                style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+            Text(
+                if (value.phase == "DUE") "Time to return" else BreakNotifications.format(left),
+                style = MaterialTheme.typography.displayMedium,
+                color = androidx.compose.ui.graphics.Color(0xFFF8F7F2)
+            )
+            Text(
+                when (value.phase) {
+                    "PAUSED" -> "Break paused"
+                    "DUE" -> if (isFocusBreak) "Your paused focus session is waiting." else "Choose your focus time when you're ready."
+                    else -> if (isFocusBreak) "Focus is paused until this timer ends." else "Your timer stays on screen while you scroll."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = androidx.compose.ui.graphics.Color(0xFFD2DBD4)
+            )
         }
         SoftCard {
-            Text("RETURN TO", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-            Text(value.taskTitle, style = MaterialTheme.typography.titleLarge)
+            Text(
+                if (isFocusBreak) "PAUSED FOCUS SESSION" else "RETURN TO",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text(value.taskTitle, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (value.goalTitle.isNotBlank()) Text(value.goalTitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (value.snoozeCount > 0) Text(BreakPolicy.message(value.taskTitle, value.goalTitle, value.snoozeCount, options.reminderStyle))
-            Button(onClick = onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp)) { Text("Start task") }
+            if (value.snoozeCount > 0 && !isFocusBreak) Text(BreakPolicy.message(value.taskTitle, value.goalTitle, value.snoozeCount, options.reminderStyle))
+            ForestPrimaryButton(
+                label = if (isFocusBreak) "Return to focus" else "Start task",
+                onClick = onStart
+            )
             var confirmSnooze by remember { mutableStateOf(false) }
             var confirmStop by remember { mutableStateOf(false) }
             when (value.phase) {
                 "RUNNING" -> OutlinedButton(onClick = { vm.action { vm.app.breaks.pause(value.id, value.revision) } }, modifier = Modifier.fillMaxWidth()) { Text("Pause break") }
                 "PAUSED" -> OutlinedButton(onClick = { vm.action { vm.app.breaks.resume(value.id, value.revision) } }, modifier = Modifier.fillMaxWidth()) { Text("Resume break") }
-                "DUE" -> if (AlertPolicy.canSnooze(value.snoozeCount, options.snoozeLimit)) OutlinedButton(onClick = { confirmSnooze = true }, modifier = Modifier.fillMaxWidth()) { Text("Snooze ${options.snoozeMinutes} min") }
+                "DUE" -> if (!isFocusBreak && AlertPolicy.canSnooze(value.snoozeCount, options.snoozeLimit)) {
+                    OutlinedButton(onClick = { confirmSnooze = true }, modifier = Modifier.fillMaxWidth()) { Text("Snooze ${options.snoozeMinutes} min") }
+                }
+            }
+            if (isFocusBreak) {
+                Text(
+                    "Mid-focus breaks are capped at ${BreakPolicy.MAX_FOCUS_BREAK_MINUTES} min and can't be snoozed.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
             TextButton(onClick = { confirmStop = true }) { Text("Stop break", color = MaterialTheme.colorScheme.error) }
             if (confirmSnooze) AlertDialog(
@@ -185,7 +259,15 @@ fun ActiveBreakScreen(vm: KinViewModel, value: BreakSession, onStart: () -> Unit
             if (confirmStop) AlertDialog(
                 onDismissRequest = { confirmStop = false },
                 title = { Text("Are you sure?") },
-                text = { Text("Stopping this break without returning to your task will reduce ${options.name}'s XP by ${Rewards.BREAK_STOP_PENALTY} XP.") },
+                text = {
+                    Text(
+                        if (isFocusBreak) {
+                            "Stopping this break will also abandon your paused focus session and reduce ${options.name}'s XP by ${Rewards.BREAK_STOP_PENALTY} XP."
+                        } else {
+                            "Stopping this break without returning to your task will reduce ${options.name}'s XP by ${Rewards.BREAK_STOP_PENALTY} XP."
+                        }
+                    )
+                },
                 confirmButton = {
                     TextButton(onClick = {
                         confirmStop = false
@@ -201,7 +283,6 @@ fun ActiveBreakScreen(vm: KinViewModel, value: BreakSession, onStart: () -> Unit
         } else Text("Drag the floating timer to either edge. Tap it for controls.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (!windowAllowed) BreakPermissions()
     }
-
 }
 
 @Composable
@@ -233,8 +314,14 @@ fun BreakCycleHost(vm: KinViewModel, pref: UserPreferences, entry: BreakEntry?, 
                 require(value != null && value.revision == entry.revision && value.phase in listOf("RUNNING", "PAUSED", "DUE")) {
                     "This break changed or ended. Use its current Start task button."
                 }
-                pickerId = value.id; pickerRevision = value.revision
-                dismissedDue = "${value.id}:${value.revision}"
+                if (value.isFocusBreak()) {
+                    vm.app.breaks.resumeFocusFromBreak(value.id, value.revision)
+                    dismissedDue = "${value.id}:${value.revision}"
+                    openFocus()
+                } else {
+                    pickerId = value.id; pickerRevision = value.revision
+                    dismissedDue = "${value.id}:${value.revision}"
+                }
             }
         }
     }
@@ -242,19 +329,55 @@ fun BreakCycleHost(vm: KinViewModel, pref: UserPreferences, entry: BreakEntry?, 
     if (value != null && value.phase == "DUE" && pickerId == null && dismissedDue != "${value.id}:${value.revision}") {
         DisposableEffect(value.id, lifecycle) {
             val observer = LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) BreakPromptVisibility.acquire(promptOwner)
-                if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_DESTROY) BreakPromptVisibility.release(promptOwner)
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    BreakPromptVisibility.acquire(promptOwner)
+                    BreakPromptVisibility.acquireModal(promptOwner)
+                }
+                if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_DESTROY) {
+                    BreakPromptVisibility.release(promptOwner)
+                    BreakPromptVisibility.releaseModal(promptOwner)
+                }
             }
             lifecycle.addObserver(observer)
-            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) BreakPromptVisibility.acquire(promptOwner)
-            onDispose { lifecycle.removeObserver(observer); BreakPromptVisibility.release(promptOwner) }
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                BreakPromptVisibility.acquire(promptOwner)
+                BreakPromptVisibility.acquireModal(promptOwner)
+            }
+            onDispose {
+                lifecycle.removeObserver(observer)
+                BreakPromptVisibility.release(promptOwner)
+                BreakPromptVisibility.releaseModal(promptOwner)
+            }
         }
-        androidx.compose.ui.window.Dialog(onDismissRequest = { dismissedDue = "${value.id}:${value.revision}" }) {
-            BreakPromptPanel(value, pref, Evolution.at(companion?.xp ?: 0),
-                onStart = { dismissedDue = "${value.id}:${value.revision}"; pickerId = value.id; pickerRevision = value.revision },
-                onSnooze = { vm.action { if (vm.app.breaks.snooze(value.id, value.revision))
-                    vm.app.breaks.dao.breakSession(value.id)?.let { BreakNotifications.snoozed(vm.app, it) } } },
-                onStop = { vm.action { vm.app.breaks.stop(value.id, value.revision, penalizeXp = true) } })
+        androidx.compose.ui.window.Dialog(
+            onDismissRequest = {},
+            properties = androidx.compose.ui.window.DialogProperties(dismissOnBackPress = false, dismissOnClickOutside = false)
+        ) {
+            BreakPromptPanel(
+                value = value,
+                pref = pref,
+                stage = Evolution.at(companion?.xp ?: 0),
+                pausedFocusRemainingMillis = if (value.isFocusBreak()) activeFocus?.let(vm.repository::remaining) else null,
+                onStart = {
+                    dismissedDue = "${value.id}:${value.revision}"
+                    if (value.isFocusBreak()) {
+                        vm.action {
+                            vm.app.breaks.resumeFocusFromBreak(value.id, value.revision)
+                            openFocus()
+                        }
+                    } else {
+                        pickerId = value.id
+                        pickerRevision = value.revision
+                    }
+                },
+                onSnooze = {
+                    vm.action {
+                        if (vm.app.breaks.snooze(value.id, value.revision))
+                            vm.app.breaks.dao.breakSession(value.id)?.let { BreakNotifications.snoozed(vm.app, it) }
+                    }
+                },
+                onStop = { vm.action { vm.app.breaks.stop(value.id, value.revision, penalizeXp = true) } }
+            )
         }
     }
     val done = finishedFocus
@@ -278,7 +401,7 @@ fun BreakCycleHost(vm: KinViewModel, pref: UserPreferences, entry: BreakEntry?, 
         }
     }
     if (pickerId != null) {
-        if (value != null && value.id == pickerId && value.phase in listOf("RUNNING", "PAUSED", "DUE"))
+        if (value != null && value.id == pickerId && !value.isFocusBreak() && value.phase in listOf("RUNNING", "PAUSED", "DUE"))
             FocusDurationDialog(vm, value, pickerRevision, { pickerId = null }, { pickerId = null; openFocus() })
         else if (value != null) {
             LaunchedEffect(value) { pickerId = null }

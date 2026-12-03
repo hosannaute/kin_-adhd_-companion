@@ -12,8 +12,15 @@ import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import app.kin.R
 import app.kin.domain.Evolution
 import kotlin.math.sin
+
+fun sanctuaryDrawableFor(stage: Evolution): Int = when (stage) {
+    Evolution.EGG -> R.drawable.art_sanctuary_egg
+    Evolution.BABY, Evolution.CURIOUS -> R.drawable.art_sanctuary_baby
+    Evolution.YOUNG, Evolution.MATURE, Evolution.EVOLVED -> R.drawable.art_sanctuary_kin
+}
 
 enum class CreatureMood { IDLE, SLEEPING, THINKING, CELEBRATING, WAVING }
 
@@ -29,13 +36,28 @@ fun CompanionArt(stage: Evolution, reducedMotion: Boolean, modifier: Modifier = 
         val unit = minOf(size.width / 240, size.height / 230)
         translate((size.width - 240 * unit) / 2, (size.height - 230 * unit) / 2) {
             scale(unit, unit, Offset.Zero) {
-                drawOval(Color(0xFF243845).copy(alpha = .16f), Offset(50f, 197f), Size(150f, 15f))
+                drawOval(Color(0xFF173E2C).copy(alpha = .18f), Offset(50f, 197f), Size(150f, 15f))
                 val breathing = sin(motion * Math.PI * 2).toFloat() * 2
                 translate(0f, -breathing) {
                     if (stage == Evolution.EGG) {
-                        drawOval(Brush.linearGradient(listOf(Color(0xFFF7EDD6), Mint, Color(0xFFAFA4DF))), Offset(68f, 46f), Size(110f, 150f))
-                        drawPath(Path().apply { moveTo(103f, 87f); lineTo(128f, 112f); lineTo(112f, 142f); lineTo(88f, 116f); close() }, Color.White.copy(alpha=.65f))
-                        drawCircle(Violet.copy(alpha=.5f), 9f, Offset(146f, 153f))
+                        drawOval(
+                            Brush.radialGradient(
+                                listOf(Color(0xFFFCFBF6), Color(0xFFE7EDE4), Color(0xFFC9D5C9)),
+                                center = Offset(108f, 96f),
+                                radius = 110f
+                            ),
+                            Offset(68f, 46f),
+                            Size(110f, 150f)
+                        )
+                        val star = Path().apply {
+                            moveTo(123f, 92f)
+                            quadraticTo(123f, 118f, 147f, 118f)
+                            quadraticTo(123f, 118f, 123f, 144f)
+                            quadraticTo(123f, 118f, 99f, 118f)
+                            quadraticTo(123f, 118f, 123f, 92f)
+                            close()
+                        }
+                        drawPath(star, Brush.radialGradient(listOf(Color(0xFFFFF3C4), Color(0xFFE5C169)), center = Offset(123f, 118f), radius = 26f))
                     } else {
                         val fur = when (stage) { Evolution.BABY -> Color(0xFFE6E7E8); Evolution.CURIOUS -> Color(0xFFCCE5DF)
                             Evolution.YOUNG -> Color(0xFFC0DFE7); Evolution.MATURE -> Color(0xFFC6C1E8); else -> Color(0xFFD2C7F0) }

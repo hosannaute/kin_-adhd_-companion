@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -18,6 +19,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.kin.domain.BreakPolicy
 import app.kin.domain.Evolution
 import app.kin.domain.Rewards
 import app.kin.services.BreakNotifications
@@ -85,6 +87,8 @@ fun TimerBubble(
     }
 }
 
+private enum class TimerControlStep { MAIN, CONFIRM_STOP_BREAK, CONFIRM_FINISH_FOCUS, PICK_FOCUS_BREAK }
+
 @Composable
 fun TimerControls(
     focus: Boolean,
@@ -94,17 +98,24 @@ fun TimerControls(
     maxHeight: Float,
     focusDurationMillis: Long = 0L,
     companionName: String = "Lumi",
+    isFocusBreak: Boolean = false,
+    canTakeFocusBreak: Boolean = false,
     onCollapse: () -> Unit,
     onPause: () -> Unit,
     onStart: () -> Unit,
+    onTakeFocusBreak: (Int) -> Unit = {},
     onStop: () -> Unit
 ) {
-    var confirmStopBreak by remember(focus, title) { mutableStateOf(false) }
+    var step by remember(focus, title, isFocusBreak) { mutableStateOf(TimerControlStep.MAIN) }
+    var selectedBreakMinutes by remember(focus, title) { mutableIntStateOf(5) }
+    val palette = KinPalette.current
+    val isConfirmError = step == TimerControlStep.CONFIRM_STOP_BREAK || step == TimerControlStep.CONFIRM_FINISH_FOCUS
+
     Surface(
         shape = RoundedCornerShape(28.dp),
         color = MaterialTheme.colorScheme.surface,
         shadowElevation = 10.dp,
-        border = BorderStroke(1.dp, if (confirmStopBreak) MaterialTheme.colorScheme.error.copy(alpha = 0.5f) else KinPalette.current.cardBorder)
+        border = BorderStroke(1.dp, if (isConfirmError) MaterialTheme.colorScheme.error.copy(alpha = 0.5f) else palette.cardBorder)
     ) {
         Column(
             Modifier
@@ -114,63 +125,144 @@ fun TimerControls(
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            if (confirmStopBreak && !focus) {
-                Column(
-                    Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    XpBadge("-${Rewards.BREAK_STOP_PENALTY} XP to $companionName", positive = false)
-                    Text("Are you sure?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                    Text(
-                        "Ending this break without starting \"$title\" will reduce $companionName's XP by ${Rewards.BREAK_STOP_PENALTY} XP.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                    Button(onClick = { confirmStopBreak = false; onStart() }, modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
-                        Text("Protect XP · Start task")
-                    }
-                    Button(
-                        onClick = { confirmStopBreak = false; onStop() },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.error,
-                            contentColor = MaterialTheme.colorScheme.onError
-                        )
+            when (step) {
+                TimerControlStep.CONFIRM_STOP_BREAK -> {
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text("Yes, stop break (-${Rewards.BREAK_STOP_PENALTY} XP)")
+                        XpBadge("-${Rewards.BREAK_STOP_PENALTY} XP to $companionName", positive = false)
+                        Text("Are you sure?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                        Text(
+                            if (isFocusBreak) {
+                                "Ending this mid-focus break will also abandon your paused focus for \"$title\" and reduce $companionName's XP by ${Rewards.BREAK_STOP_PENALTY} XP."
+                            } else {
+                                "Ending this break without starting \"$title\" will reduce $companionName's XP by ${Rewards.BREAK_STOP_PENALTY} XP."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        ForestPrimaryButton(
+                            label = if (isFocusBreak) "Protect XP · Return to focus" else "Protect XP · Start task",
+                            onClick = { step = TimerControlStep.MAIN; onStart() }
+                        )
+                        Button(
+                            onClick = { step = TimerControlStep.MAIN; onStop() },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
+                            )
+                        ) {
+                            Text("Yes, stop break (-${Rewards.BREAK_STOP_PENALTY} XP)")
+                        }
+                        TextButton(onClick = { step = TimerControlStep.MAIN }) { Text("Go back") }
                     }
-                    TextButton(onClick = { confirmStopBreak = false }) { Text("Go back") }
                 }
-            } else {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(if (focus) "Focus timer" else "Scrolling break", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    TextButton(onClick = onCollapse) { Text("Collapse") }
-                }
-                Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(BreakNotifications.format(remaining), style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
-                    if (focus && focusDurationMillis > 0L) {
-                        XpBadge("+${Rewards.focusForMillis(focusDurationMillis)} XP")
+
+                TimerControlStep.CONFIRM_FINISH_FOCUS -> {
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Are you sure?", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                        Text(
+                            "Finishing \"$title\" early saves the interruption with 0 XP earned for $companionName. Want to pause briefly instead?",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        ForestPrimaryButton(
+                            label = "Keep focusing",
+                            onClick = { step = TimerControlStep.MAIN }
+                        )
+                        OutlinedButton(
+                            onClick = { step = TimerControlStep.MAIN; onStop() },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)
+                        ) {
+                            Text("Yes, finish early", color = MaterialTheme.colorScheme.error)
+                        }
+                        TextButton(onClick = { step = TimerControlStep.MAIN }) { Text("Go back") }
                     }
                 }
-                if (paused) Text(if (focus) "Focus paused" else "Break paused", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Button(onClick = onPause, modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
-                    Icon(if (paused) Icons.Outlined.PlayArrow else Icons.Outlined.Pause, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (paused) "Resume" else "Pause")
+
+                TimerControlStep.PICK_FOCUS_BREAK -> {
+                    Text("Mid-focus scrolling break", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Max ${BreakPolicy.MAX_FOCUS_BREAK_MINUTES} min · 1 per session · no snooze. Your focus session pauses until this break ends.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    SanctuarySegmentedTabs(
+                        options = listOf(3 to "3m", 5 to "5m", 10 to "10m"),
+                        selectedOption = selectedBreakMinutes,
+                        onSelect = { selectedBreakMinutes = it }
+                    )
+                    ForestPrimaryButton(
+                        label = "Start ${selectedBreakMinutes}m break",
+                        leadingIcon = Icons.Outlined.Coffee,
+                        onClick = {
+                            step = TimerControlStep.MAIN
+                            onTakeFocusBreak(selectedBreakMinutes)
+                        }
+                    )
+                    TextButton(onClick = { step = TimerControlStep.MAIN }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                        Text("Go back")
+                    }
                 }
-                if (!focus) OutlinedButton(onClick = onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
-                    Text("Start task")
+
+                TimerControlStep.MAIN -> {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            when {
+                                focus -> "Focus timer"
+                                isFocusBreak -> "Mid-focus break"
+                                else -> "Scrolling break"
+                            },
+                            Modifier.weight(1f),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        TextButton(onClick = onCollapse) { Text("Collapse") }
+                    }
+                    Text(title, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(BreakNotifications.format(remaining), style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
+                        if (focus && focusDurationMillis > 0L) {
+                            XpBadge("+${Rewards.focusForMillis(focusDurationMillis)} XP")
+                        }
+                    }
+                    if (paused) Text(if (focus) "Focus paused" else "Break paused", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    ForestPrimaryButton(
+                        label = if (paused) "Resume" else "Pause",
+                        leadingIcon = if (paused) Icons.Filled.PlayArrow else Icons.Outlined.Pause,
+                        onClick = onPause,
+                        height = 48.dp
+                    )
+                    if (focus && canTakeFocusBreak) {
+                        SandSecondaryButton(
+                            label = "Take a scrolling break (max 10m)",
+                            leadingIcon = Icons.Outlined.Coffee,
+                            onClick = { step = TimerControlStep.PICK_FOCUS_BREAK },
+                            height = 46.dp
+                        )
+                    }
+                    if (!focus) {
+                        OutlinedButton(onClick = onStart, modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
+                            Text(if (isFocusBreak) "Return to focus" else "Start task")
+                        }
+                    }
+                    TextButton(
+                        onClick = { step = if (focus) TimerControlStep.CONFIRM_FINISH_FOCUS else TimerControlStep.CONFIRM_STOP_BREAK },
+                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                    ) {
+                        Text(if (focus) "Finish early" else "End break", color = MaterialTheme.colorScheme.error)
+                    }
+                    Text("Tap outside to return to the icon.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                TextButton(
-                    onClick = { if (focus) onStop() else confirmStopBreak = true },
-                    modifier = Modifier.align(Alignment.CenterHorizontally)
-                ) {
-                    Text(if (focus) "Finish early" else "End break", color = MaterialTheme.colorScheme.error)
-                }
-                Text("Tap outside to return to the icon.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

@@ -34,9 +34,9 @@ fun FocusCompletionCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(26.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+        border = BorderStroke(1.dp, palette.cardBorder)
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(
@@ -69,14 +69,15 @@ fun FocusCompletionCard(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Button(onClick = onBreak, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Icon(Icons.Outlined.Coffee, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Take a break")
-                }
-                OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
-                    Text("Stop")
-                }
+                ForestPrimaryButton(
+                    label = "Take a break",
+                    leadingIcon = Icons.Outlined.Coffee,
+                    onClick = onBreak
+                )
+                SandSecondaryButton(
+                    label = "Stop",
+                    onClick = onStop
+                )
             }
         }
     }
@@ -117,7 +118,7 @@ fun FocusCompletionOverlayPanel(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                XpBadge("+$earnedXp XP earned")
+                XpBadge("+$earnedXp XP earned", darkStyle = true)
                 Text("Congratulations!", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 Text(
                     "Focus complete · $mins min",
@@ -143,14 +144,15 @@ fun FocusCompletionOverlayPanel(
                         Text("$companionName grew stronger from your $mins-minute focus!", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
                     }
                 }
-                Button(onClick = onBreak, modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)) {
-                    Icon(Icons.Outlined.Coffee, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Take a break")
-                }
-                OutlinedButton(onClick = onStop, modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp)) {
-                    Text("Done")
-                }
+                ForestPrimaryButton(
+                    label = "Take a break",
+                    leadingIcon = Icons.Outlined.Coffee,
+                    onClick = onBreak
+                )
+                SandSecondaryButton(
+                    label = "Done",
+                    onClick = onStop
+                )
             }
         }
     }

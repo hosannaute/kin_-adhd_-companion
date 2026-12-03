@@ -22,6 +22,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.*
 import androidx.savedstate.*
 import app.kin.KinApplication
+import app.kin.MainActivity
 import app.kin.ReminderActivity
 import app.kin.data.*
 import app.kin.domain.*
@@ -69,6 +70,8 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private var params: WindowManager.LayoutParams? = null
     private var retryAfter = 0L
     private var windowError: String? = null
+    private var canTakeFocusBreak by mutableStateOf(false)
+    private var pausedFocusRemainingMillis by mutableStateOf<Long?>(null)
 
     override fun onCreate() {
         super.onCreate(); saved.performAttach(); saved.performRestore(null)
@@ -87,7 +90,7 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             catch (_: RuntimeException) { status.value = BreakTimerStatus(message = "Background timer unavailable. Reopen KIN to recover the saved timer."); stopSelf(); return START_NOT_STICKY }
             activated = true
             registry.handleLifecycleEvent(Lifecycle.Event.ON_START); registry.handleLifecycleEvent(Lifecycle.Event.ON_RESUME)
-            scope.launch { options = app.timerPreferences.flow.first(); positionLoaded = true; tick() }
+            scope.launch { app.timerPreferences.flow.collect { options = it; positionLoaded = true; tick() } }
             scope.launch { app.preferences.flow.collect { pref = it; tick() } }
             scope.launch { app.database.dao().companion().collect { stage = Evolution.at(it?.xp ?: 0) } }
             scope.launch { while (isActive) { tick(); delay(500) } }
@@ -114,9 +117,13 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             val showDoneOverlay = doneFocus != null && !KinVisibility.resumed.value && !PipVisibility.visible.value && Settings.canDrawOverlays(this)
             if (rest == null && work == null && !showDoneOverlay) {
                 completedFocus = null
+                canTakeFocusBreak = false
+                pausedFocusRemainingMillis = null
                 stopSelf(lastStartId)
                 return@withLock
             }
+            pausedFocusRemainingMillis = rest?.focusSessionId?.let { app.database.dao().session(it)?.remainingMillis }
+            canTakeFocusBreak = work != null && app.database.dao().focusBreakCount(work.id) < BreakPolicy.MAX_FOCUS_BREAKS_PER_SESSION
             val nextMode = when {
                 rest != null -> "break:${rest.id}"
                 work != null -> "focus:${work.id}"
@@ -162,14 +169,16 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             // A running break stays visible in KIN as well as in other apps.
             // At expiry or focus completion KIN owns its in-app prompt; outside KIN this service owns the large prompt.
             val presentationAllowed = activeBreak || showDoneOverlay || (!KinVisibility.resumed.value && !PipVisibility.visible.value)
+            val showFloatingOrModal = options.floatingTimerEnabled || isFullScreenModal()
             val eligible = pref != null && positionLoaded && Settings.canDrawOverlays(this) && !locked &&
-                !OverlayPreviewService.visible.value && presentationAllowed
+                !OverlayPreviewService.visible.value && presentationAllowed && showFloatingOrModal
             if (eligible) show() else hide()
             status.value = BreakTimerStatus(true, attached, when {
                 attached && showDoneOverlay -> "Focus complete · congratulations!"
                 attached && acknowledgment -> "Snoozed · remember your goal"
                 attached && expanded -> "Timer controls are open"
                 attached -> "Timer icon is at the screen edge · tap for controls"
+                !options.floatingTimerEnabled && !isFullScreenModal() -> "Floating timer bubble is paused · due alerts stay active"
                 !Settings.canDrawOverlays(this) -> "Window permission is off · enable it to show the timer icon"
                 windowError != null -> windowError!!
                 locked -> "Timer saved · window returns after unlock"
@@ -272,7 +281,7 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                         androidx.compose.foundation.layout.Box(
                             androidx.compose.ui.Modifier
                                 .fillMaxSize()
-                                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.54f))
+                                .background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.58f))
                                 .padding(horizontal = 16.dp, vertical = 24.dp),
                             contentAlignment = androidx.compose.ui.Alignment.Center
                         ) {
@@ -280,33 +289,97 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                                 androidx.compose.ui.Modifier.widthIn(max = 344.dp),
                                 horizontalAlignment = androidx.compose.ui.Alignment.End
                             ) {
-                                androidx.compose.material3.FilledTonalButton(
-                                    onClick = { collapse() },
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                                ) { androidx.compose.material3.Text("Collapse") }
-                                androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(8.dp))
-                                BreakPromptPanel(rest, preference, stage, acknowledgment, maxHeight - 64,
-                                    onStart = { openBreak(rest) }, onSnooze = { scope.launch {
-                                        if (app.breaks.snooze(rest.id, rest.revision)) app.database.dao().breakSession(rest.id)?.let { BreakNotifications.snoozed(app, it) }; tick()
-                                    } }, onStop = { scope.launch { app.breaks.stop(rest.id, rest.revision, penalizeXp = true); tick() } })
+                                // Strict-but-gentle: allow Collapse during 4s snooze banner, never when break is DUE.
+                                if (acknowledgment && rest.phase != "DUE") {
+                                    androidx.compose.material3.FilledTonalButton(
+                                        onClick = { collapse() },
+                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp)
+                                    ) { androidx.compose.material3.Text("Collapse") }
+                                    androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(8.dp))
+                                }
+                                BreakPromptPanel(
+                                    value = rest,
+                                    pref = preference,
+                                    stage = stage,
+                                    snoozed = acknowledgment,
+                                    maxHeight = if (acknowledgment && rest.phase != "DUE") maxHeight - 64 else maxHeight,
+                                    pausedFocusRemainingMillis = pausedFocusRemainingMillis,
+                                    onStart = {
+                                        if (rest.isFocusBreak()) {
+                                            scope.launch {
+                                                if (app.breaks.resumeFocusFromBreak(rest.id, rest.revision)) {
+                                                    openFocusFromBreak()
+                                                }
+                                                tick()
+                                            }
+                                        } else {
+                                            openBreak(rest)
+                                        }
+                                    },
+                                    onSnooze = {
+                                        scope.launch {
+                                            if (app.breaks.snooze(rest.id, rest.revision)) app.database.dao().breakSession(rest.id)?.let { BreakNotifications.snoozed(app, it) }
+                                            tick()
+                                        }
+                                    },
+                                    onStop = { scope.launch { app.breaks.stop(rest.id, rest.revision, penalizeXp = true); tick() } }
+                                )
                             }
                         }
-                    } else if (rest != null || work != null) TimerControls(work != null,
-                        rest?.phase == "PAUSED" || work?.running == false, rest?.taskTitle ?: work!!.taskTitle, remaining, maxHeight,
+                    } else if (rest != null || work != null) TimerControls(
+                        focus = work != null,
+                        paused = rest?.phase == "PAUSED" || work?.running == false,
+                        title = rest?.taskTitle ?: work!!.taskTitle,
+                        remaining = remaining,
+                        maxHeight = maxHeight,
                         focusDurationMillis = work?.durationMillis ?: 0L,
                         companionName = preference.name,
-                        onCollapse = { collapse() }, onPause = { scope.launch {
-                            if (rest != null) { if (rest.phase == "PAUSED") app.breaks.resume(rest.id, rest.revision) else app.breaks.pause(rest.id, rest.revision) }
-                            else if (work != null) { if (work.running) app.repository.pauseFocus(work.id) else app.repository.resumeFocus(work.id) }; tick()
-                        } }, onStart = { rest?.let { openBreak(it) } }, onStop = { scope.launch {
-                            if (rest != null) app.breaks.stop(rest.id, rest.revision, penalizeXp = true) else if (work != null) app.repository.stopFocus(work.id); tick()
-                        } })
+                        isFocusBreak = rest?.isFocusBreak() == true,
+                        canTakeFocusBreak = canTakeFocusBreak,
+                        onCollapse = { collapse() },
+                        onPause = {
+                            scope.launch {
+                                if (rest != null) { if (rest.phase == "PAUSED") app.breaks.resume(rest.id, rest.revision) else app.breaks.pause(rest.id, rest.revision) }
+                                else if (work != null) { if (work.running) app.repository.pauseFocus(work.id) else app.repository.resumeFocus(work.id) }
+                                tick()
+                            }
+                        },
+                        onStart = {
+                            rest?.let {
+                                if (it.isFocusBreak()) {
+                                    scope.launch {
+                                        if (app.breaks.resumeFocusFromBreak(it.id, it.revision)) {
+                                            openFocusFromBreak()
+                                        }
+                                        tick()
+                                    }
+                                } else {
+                                    openBreak(it)
+                                }
+                            }
+                        },
+                        onTakeFocusBreak = { mins ->
+                            scope.launch {
+                                val workId = focus?.id ?: return@launch
+                                runCatching { app.breaks.beginFocusBreak(workId, mins) }
+                                expanded = false; layoutKey = ""
+                                tick()
+                            }
+                        },
+                        onStop = {
+                            scope.launch {
+                                if (rest != null) app.breaks.stop(rest.id, rest.revision, penalizeXp = true)
+                                else if (work != null) app.repository.stopFocus(work.id)
+                                tick()
+                            }
+                        }
+                    )
                 } }
             })
         }
         if (attached && root?.isAttachedToWindow != true) {
             try { root?.let { windows.removeViewImmediate(it) } } catch (_: RuntimeException) { }
-            attached = false; layoutKey = ""; BreakPromptVisibility.release("break-service") }
+            attached = false; layoutKey = ""; BreakPromptVisibility.release("break-service"); BreakPromptVisibility.releaseModal("break-service") }
         val height = when {
             fullModal -> WindowManager.LayoutParams.MATCH_PARENT
             expanded -> WindowManager.LayoutParams.WRAP_CONTENT
@@ -331,8 +404,14 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 }
             }
         try {
-            if (!attached) { windows.addView(root, layout); params = layout; attached = true; layoutKey = key; BreakPromptVisibility.acquire("break-service") }
-            else if (!dragging && layoutKey != key) { windows.updateViewLayout(root, layout); params = layout; layoutKey = key }
+            if (!attached) {
+                windows.addView(root, layout); params = layout; attached = true; layoutKey = key
+                BreakPromptVisibility.acquire("break-service")
+                if (fullModal) BreakPromptVisibility.acquireModal("break-service") else BreakPromptVisibility.releaseModal("break-service")
+            } else if (!dragging && layoutKey != key) {
+                windows.updateViewLayout(root, layout); params = layout; layoutKey = key
+                if (fullModal) BreakPromptVisibility.acquireModal("break-service") else BreakPromptVisibility.releaseModal("break-service")
+            }
             windowError = null
         } catch (_: RuntimeException) {
             hide(); retryAfter = SystemClock.elapsedRealtime() + 2_000
@@ -369,9 +448,19 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         try { startActivity(BreakNotifications.intent(this, value, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); hide() }
         catch (_: RuntimeException) { windowError = "Open KIN or its notification to choose focus time." }
     }
+    private fun openFocusFromBreak() {
+        expanded = false; acknowledgment = false; ackUntil = 0
+        runCatching {
+            startActivity(Intent(this, MainActivity::class.java)
+                .putExtra("route", "focus")
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
+    }
     private fun hide() {
         if (attached) try { root?.let { windows.removeView(it) } } catch (_: RuntimeException) { }
-        attached = false; layoutKey = ""; BreakPromptVisibility.release("break-service")
+        attached = false; layoutKey = ""
+        BreakPromptVisibility.release("break-service")
+        BreakPromptVisibility.releaseModal("break-service")
     }
     override fun onConfigurationChanged(newConfig: Configuration) { super.onConfigurationChanged(newConfig); hide(); root = null; dragging = false }
     override fun onDestroy() {

@@ -65,13 +65,23 @@ fun KinApp(vm: KinViewModel, requestedRoute: String?, requestId: Int = 0, taskEn
                         snackbarHost = { if (!compact.value) SnackbarHost(snackbar) }, bottomBar = {
                         if (!compact.value) Column {
                             HorizontalDivider(color = KinPalette.current.cardBorder.copy(alpha = 0.7f))
-                            NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
+                            NavigationBar(containerColor = MaterialTheme.colorScheme.surfaceBright, tonalElevation = 0.dp) {
                                 destinations.forEach { dest ->
                                     val selected = entry?.destination?.route == dest.route
                                     NavigationBarItem(
                                         selected = selected,
                                         onClick = { go(dest.route) },
-                                        icon = { Icon(if (selected) dest.selectedIcon else dest.icon, dest.title) },
+                                        icon = {
+                                            if (dest.route == "world") {
+                                                KinSparkleIcon(
+                                                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    size = 21.dp,
+                                                    outlined = !selected
+                                                )
+                                            } else {
+                                                Icon(if (selected) dest.selectedIcon else dest.icon, dest.title)
+                                            }
+                                        },
                                         label = { Text(dest.title, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
                                         colors = NavigationBarItemDefaults.colors(
                                             selectedIconColor = MaterialTheme.colorScheme.primary,
@@ -91,7 +101,9 @@ fun KinApp(vm: KinViewModel, requestedRoute: String?, requestId: Int = 0, taskEn
                             exitTransition = { if (pref.reducedMotion) ExitTransition.None else fadeOut(tween(100)) },
                             popEnterTransition = { if (pref.reducedMotion) EnterTransition.None else fadeIn(tween(200)) },
                             popExitTransition = { if (pref.reducedMotion) ExitTransition.None else fadeOut(tween(100)) }) {
-                            composable("home") { HomeScreen(vm, pref, { go("tasks") }, { go("focus") }, { go("more") }) }
+                            composable("home") {
+                                HomeScreen(vm, pref, { go("tasks") }, { go("focus") }, { go("more") }, { go("world") })
+                            }
                             composable("tasks") { TasksScreen(vm, { go("focus") },
                                 taskEntry?.takeIf { it.action == TaskEntryAction.OPTIONS }?.taskId, requestId) }
                             composable("world") { WorldScreen(vm, pref, openChat = { go("chat") }) }

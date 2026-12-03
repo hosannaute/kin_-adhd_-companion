@@ -1,8 +1,8 @@
 <resources>
     <style name="Theme.Kin" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#7CE0C3</item>
-        <item name="android:windowBackground">#0D1518</item>
+        <item name="android:colorAccent">#8CD0AD</item>
+        <item name="android:windowBackground">#0F1713</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowActionModeOverlay">true</item>
     </style>

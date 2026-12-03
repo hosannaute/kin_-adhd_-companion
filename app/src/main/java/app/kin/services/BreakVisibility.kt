@@ -49,8 +49,13 @@ object KinVisibility {
 }
 object BreakPromptVisibility {
     private val owners = mutableSetOf<String>()
+    private val modalOwners = mutableSetOf<String>()
     private val _visible = MutableStateFlow(false)
+    private val _modalVisible = MutableStateFlow(false)
     val visible = _visible.asStateFlow()
+    val modalVisible = _modalVisible.asStateFlow()
     fun acquire(owner: String) { owners += owner; _visible.value = owners.isNotEmpty() }
     fun release(owner: String) { owners -= owner; _visible.value = owners.isNotEmpty() }
+    fun acquireModal(owner: String) { modalOwners += owner; _modalVisible.value = modalOwners.isNotEmpty() }
+    fun releaseModal(owner: String) { modalOwners -= owner; _modalVisible.value = modalOwners.isNotEmpty() }
 }

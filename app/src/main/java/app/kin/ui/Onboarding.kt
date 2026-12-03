@@ -1,24 +1,26 @@
 package app.kin.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import app.kin.R
 import app.kin.data.UserPreferences
-import app.kin.domain.Evolution
 import app.kin.features.KinViewModel
 
 /** First-run welcome screen where users meet and optionally name their offline companion. */
@@ -35,35 +37,68 @@ fun Onboarding(vm: KinViewModel, pref: UserPreferences) {
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(6.dp))
         Surface(
-            shape = RoundedCornerShape(32.dp),
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(30.dp),
             shadowElevation = 2.dp,
             border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.7f))
         ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(palette.heroStart, palette.heroEnd)))
-                    .padding(horizontal = 24.dp, vertical = 28.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                StatusPill("100% offline · private", active = true)
-                CompanionArt(Evolution.EGG, pref.reducedMotion, Modifier.size(168.dp), CreatureMood.WAVING)
-                Text(
-                    "Welcome to your little clearing",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
+            Box(Modifier.fillMaxWidth().heightIn(min = 320.dp)) {
+                Image(
+                    painter = painterResource(R.drawable.art_sanctuary_egg),
+                    contentDescription = "KIN sanctuary clearing",
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.matchParentSize()
                 )
-                Text(
-                    "Take mindful scrolling breaks, focus at your own pace, and let your companion gently check in when scrolling runs long.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                Box(
+                    Modifier
+                        .matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color(0x66102218),
+                                    Color(0x5512261B),
+                                    Color(0xE80E1E15)
+                                )
+                            )
+                        )
                 )
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp, vertical = 26.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = palette.xpDarkPill.copy(alpha = 0.9f),
+                        border = BorderStroke(1.dp, palette.xpGold.copy(alpha = 0.35f))
+                    ) {
+                        Text(
+                            "100% offline · private",
+                            Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = Color(0xFFF6F2E4),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Spacer(Modifier.height(108.dp))
+                    Text(
+                        "Welcome to your little clearing",
+                        style = MaterialTheme.typography.headlineMedium,
+                        fontWeight = FontWeight.Bold,
+                        textAlign = TextAlign.Center,
+                        color = Color(0xFFF8F7F2)
+                    )
+                    Text(
+                        "Take mindful scrolling breaks, focus at your own pace, and let your companion gently check in when scrolling runs long.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        textAlign = TextAlign.Center,
+                        color = Color(0xFFE1E6DE)
+                    )
+                }
             }
         }
         SoftCard {
@@ -83,14 +118,12 @@ fun Onboarding(vm: KinViewModel, pref: UserPreferences) {
                 shape = RoundedCornerShape(16.dp)
             )
         }
-        Button(
+        ForestPrimaryButton(
+            label = "Get started",
             onClick = { vm.savePreferences(pref.copy(onboarded = true, name = name.ifBlank { "Lumi" })) },
-            modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp)
-        ) {
-            Text("Get started")
-            Spacer(Modifier.width(8.dp))
-            Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.size(18.dp))
-        }
+            trailingChevron = true,
+            height = 54.dp
+        )
         Text(
             "No accounts, ads, or cloud tracking. Everything stays on your device.",
             style = MaterialTheme.typography.bodySmall,

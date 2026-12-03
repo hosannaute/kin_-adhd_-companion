@@ -38,7 +38,7 @@ object BackupCodec {
                 "reminders" to p.reminders,"quietStart" to p.quietStart,"quietEnd" to p.quietEnd,"alertMode" to p.alertMode.name,
                 "reminderStyle" to p.reminderStyle.name,"snoozeMinutes" to p.snoozeMinutes,"snoozeLimit" to p.snoozeLimit),
             "timer" to obj("dockRight" to t.dockRight,"verticalFraction" to t.verticalFraction.toDouble(),"breakMinutes" to t.breakMinutes,
-                "focusMinutes" to t.focusMinutes,"taskId" to t.taskId,"goalId" to t.goalId),
+                "focusMinutes" to t.focusMinutes,"taskId" to t.taskId,"goalId" to t.goalId,"floatingTimerEnabled" to t.floatingTimerEnabled),
             "companionMode" to obj(
                 "selectedApps" to JSONArray(c.selectedApps.sorted()),
                 "thresholdMinutes" to c.thresholdMinutes,
@@ -105,7 +105,8 @@ object BackupCodec {
             )
             val pref=UserPreferences(p.b("onboarded"),p.s("name"),p.b("reducedMotion"),p.b("darkMode"),p.b("reminders"),p.i("quietStart"),p.i("quietEnd"),
                 AlertMode.valueOf(p.s("alertMode")),ReminderStyle.valueOf(p.s("reminderStyle")),p.i("snoozeMinutes"),p.i("snoozeLimit"))
-            val timer=TimerOptions(t.b("dockRight"),(t.get("verticalFraction") as Number).toFloat(),t.i("breakMinutes"),t.i("focusMinutes"),t.n("taskId"),t.n("goalId"))
+            val floatingEnabled = if (t.has("floatingTimerEnabled")) t.b("floatingTimerEnabled") else true
+            val timer=TimerOptions(t.b("dockRight"),(t.get("verticalFraction") as Number).toFloat(),t.i("breakMinutes"),t.i("focusMinutes"),t.n("taskId"),t.n("goalId"),floatingEnabled)
             return BackupSnapshot(root.n("createdAt"),pref,timer,mode,CompanionState(xp=root.i("xp")),
                 root.rows("tasks") { x -> Task(x.n("id"),x.s("title"),x.s("description"),x.s("category"),x.n("scheduledAt"),x.i("minutes"),x.i("priority"),x.b("reminder"),x.nullId("goalId"),x.b("completed"),x.b("rewarded"),x.i("snoozeCount"),x.s("repeatRule"),x.i("repeatAnchorDay"),x.n("repeatAnchorAt"),x.s("repeatTime"),x.s("repeatZone"),x.b("skipped"),x.nullId("nextOccurrenceId")) },
                 root.rows("goals") { x -> PersonalGoal(x.n("id"),x.s("title"),x.s("why"),x.b("achieved"),x.b("rewarded")) },

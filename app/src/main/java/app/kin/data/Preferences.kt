@@ -14,7 +14,7 @@ data class UserPreferences(
     val quietStart: Int = 22, val quietEnd: Int = 8,
     val alertMode: AlertMode = AlertMode.SOUND_VIBRATION,
     val reminderStyle: ReminderStyle = ReminderStyle.GENTLE,
-    val snoozeMinutes: Int = 5, val snoozeLimit: Int = 0
+    val snoozeMinutes: Int = 5, val snoozeLimit: Int = 1
 )
 
 class Preferences(context: Context) {
@@ -45,7 +45,7 @@ class Preferences(context: Context) {
             it[dark] ?: false, it[reminders] ?: true, it[quietStart] ?: 22, it[quietEnd] ?: 8,
             AlertMode.parse(it[alertMode]), ReminderStyle.parse(it[reminderStyle]),
             (it[snoozeMinutes] ?: 5).takeIf { n -> n in listOf(5,10,15) } ?: 5,
-            (it[snoozeLimit] ?: 0).takeIf { n -> n in listOf(0,1,3) } ?: 0)
+            (it[snoozeLimit] ?: 1).takeIf { n -> n in listOf(0,1,3) } ?: 1)
     }
     suspend fun save(value: UserPreferences) {
         store.edit {
@@ -54,7 +54,7 @@ class Preferences(context: Context) {
             it[quietStart] = value.quietStart.coerceIn(0,23); it[quietEnd] = value.quietEnd.coerceIn(0,23)
             it[alertMode] = value.alertMode.name; it[reminderStyle] = value.reminderStyle.name
             it[snoozeMinutes] = value.snoozeMinutes.takeIf { n -> n in listOf(5,10,15) } ?: 5
-            it[snoozeLimit] = value.snoozeLimit.takeIf { n -> n in listOf(0,1,3) } ?: 0
+            it[snoozeLimit] = value.snoozeLimit.takeIf { n -> n in listOf(0,1,3) } ?: 1
         }
     }
 }

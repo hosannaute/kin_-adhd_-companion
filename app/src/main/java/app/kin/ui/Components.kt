@@ -3,22 +3,37 @@ package app.kin.ui
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.text.format.DateFormat
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.kin.data.*
 import app.kin.domain.*
@@ -27,54 +42,328 @@ import java.time.*
 import java.time.format.DateTimeFormatter
 
 @Composable
-fun PageTitle(title: String, subtitle: String, action: (@Composable () -> Unit)? = null) {
-    Row(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+fun PageTitle(
+    title: String,
+    subtitle: String,
+    showSparkle: Boolean = false,
+    action: (@Composable () -> Unit)? = null
+) {
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(title, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onBackground)
-            Text(subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                title,
+                style = MaterialTheme.typography.headlineLarge,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onBackground
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (showSparkle) {
+                    KinSparkleIcon(
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        size = 13.dp,
+                        outlined = true
+                    )
+                }
+            }
         }
         action?.invoke()
     }
 }
 
 @Composable
-fun SoftCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
+fun SoftCard(
+    modifier: Modifier = Modifier,
+    containerColor: Color = MaterialTheme.colorScheme.surfaceContainerLowest,
+    content: @Composable ColumnScope.() -> Unit
+) {
     val palette = KinPalette.current
     Card(
         modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.75f))
+        border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.82f))
     ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
+        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
     }
+}
+
+@Composable
+fun KinSparkleIcon(
+    color: Color,
+    modifier: Modifier = Modifier,
+    size: Dp = 18.dp,
+    outlined: Boolean = false
+) {
+    Canvas(modifier.size(size)) {
+        val w = this.size.width
+        val h = this.size.height
+        val cx = w / 2f
+        val cy = h / 2f
+        val path = Path().apply {
+            moveTo(cx, 0f)
+            quadraticTo(cx, cy, w, cy)
+            quadraticTo(cx, cy, cx, h)
+            quadraticTo(cx, cy, 0f, cy)
+            quadraticTo(cx, cy, cx, 0f)
+            close()
+        }
+        if (outlined) {
+            drawPath(path, color = color, style = Stroke(width = w * 0.1f))
+        } else {
+            drawPath(path, color = color)
+        }
+    }
+}
+
+@Composable
+fun ForestPrimaryButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: ImageVector? = null,
+    trailingChevron: Boolean = false,
+    height: Dp = 52.dp
+) {
+    val palette = KinPalette.current
+    val shape = RoundedCornerShape(999.dp)
+    val brush = if (enabled) {
+        Brush.horizontalGradient(listOf(palette.forestStart, palette.forestEnd))
+    } else {
+        Brush.horizontalGradient(
+            listOf(
+                MaterialTheme.colorScheme.surfaceContainerHigh,
+                MaterialTheme.colorScheme.surfaceContainerHigh
+            )
+        )
+    }
+    val fg = if (enabled) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = height)
+            .clip(shape)
+            .background(brush, shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        shape = shape,
+        color = Color.Transparent,
+        contentColor = fg
+    ) {
+        Row(
+            Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (leadingIcon != null) {
+                Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(18.dp), tint = fg)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (trailingChevron) {
+                Spacer(Modifier.width(6.dp))
+                Icon(
+                    Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = fg
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SandSecondaryButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: ImageVector? = null,
+    containerColor: Color = KinPalette.current.sandContainer,
+    contentColor: Color = KinPalette.current.sandOnContainer,
+    iconTint: Color = KinPalette.current.sandIcon,
+    height: Dp = 50.dp
+) {
+    val palette = KinPalette.current
+    val shape = RoundedCornerShape(999.dp)
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = height)
+            .clip(shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        shape = shape,
+        color = if (enabled) containerColor else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = if (enabled) contentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+        border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.65f))
+    ) {
+        Row(
+            Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    leadingIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = if (enabled) iconTint else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                color = if (enabled) contentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun <T> SanctuarySegmentedTabs(
+    options: List<Pair<T, String>>,
+    selectedOption: T,
+    onSelect: (T) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = KinPalette.current
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(999.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.7f))
+    ) {
+        Row(
+            Modifier.padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            options.forEach { (value, label) ->
+                val isSelected = value == selectedOption
+                val pillShape = RoundedCornerShape(999.dp)
+                val bgModifier = if (isSelected) {
+                    Modifier.background(
+                        Brush.horizontalGradient(listOf(palette.forestStart, palette.forestEnd)),
+                        pillShape
+                    )
+                } else {
+                    Modifier.background(Color.Transparent, pillShape)
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .heightIn(min = 42.dp)
+                        .clip(pillShape)
+                        .then(bgModifier)
+                        .clickable { onSelect(value) }
+                        .semantics {
+                            role = Role.Tab
+                            selected = isSelected
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SanctuarySwitch(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true
+) {
+    val palette = KinPalette.current
+    Switch(
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        modifier = modifier,
+        enabled = enabled,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = Color.White,
+            checkedTrackColor = palette.forestStart,
+            checkedBorderColor = Color.Transparent,
+            uncheckedThumbColor = Color.White,
+            uncheckedTrackColor = palette.stonePill,
+            uncheckedBorderColor = Color.Transparent
+        )
+    )
 }
 
 @Composable
 fun XpBadge(
     text: String,
     modifier: Modifier = Modifier,
-    positive: Boolean = true
+    positive: Boolean = true,
+    darkStyle: Boolean = false
 ) {
     val palette = KinPalette.current
-    val bg = if (positive) palette.xpGoldContainer else MaterialTheme.colorScheme.errorContainer
-    val fg = if (positive) palette.xpGoldOnContainer else MaterialTheme.colorScheme.onErrorContainer
+    val bg = when {
+        !positive -> MaterialTheme.colorScheme.errorContainer
+        darkStyle -> palette.xpDarkPill
+        else -> palette.xpGoldContainer
+    }
+    val fg = when {
+        !positive -> MaterialTheme.colorScheme.onErrorContainer
+        darkStyle -> Color(0xFFF6F2E4)
+        else -> palette.xpGoldOnContainer
+    }
+    val iconTint = when {
+        !positive -> MaterialTheme.colorScheme.onErrorContainer
+        darkStyle -> palette.xpGold
+        else -> palette.xpGoldOnContainer
+    }
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(999.dp),
         color = bg,
-        border = BorderStroke(1.dp, (if (positive) palette.xpGold else MaterialTheme.colorScheme.error).copy(alpha = 0.25f))
+        border = BorderStroke(
+            1.dp,
+            (if (positive) palette.xpGold else MaterialTheme.colorScheme.error).copy(alpha = if (darkStyle) 0.35f else 0.25f)
+        )
     ) {
         Row(
             Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Icon(
-                if (positive) Icons.Outlined.AutoAwesome else Icons.Outlined.WarningAmber,
+                if (positive) Icons.Outlined.Spa else Icons.Outlined.WarningAmber,
                 contentDescription = null,
-                tint = fg,
+                tint = iconTint,
                 modifier = Modifier.size(14.dp)
             )
             Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = fg)
@@ -93,7 +382,7 @@ fun StatusPill(label: String, active: Boolean, modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Box(Modifier.size(7.dp).clip(androidx.compose.foundation.shape.CircleShape).background(dot))
+            Box(Modifier.size(7.dp).clip(CircleShape).background(dot))
             Text(label, style = MaterialTheme.typography.labelMedium, color = fg, fontWeight = FontWeight.SemiBold)
         }
     }

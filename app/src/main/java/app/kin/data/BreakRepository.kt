@@ -37,14 +37,20 @@ class BreakRepository(private val context: Context, private val db: KinDatabase,
         scheduler.breakTimer(value, remaining(value))
         return value
     }
-    /** Resolve elapsed/reboot state and stop reminders for a deleted or finished task. */
+    /** Resolve elapsed/reboot state and stop reminders for a deleted/finished task or ended focus session. */
     suspend fun refresh(id: Long): BreakSession? {
         val value = db.withTransaction {
             val old = dao.breakSession(id) ?: return@withTransaction null
             if (old.phase !in listOf("RUNNING", "PAUSED", "DUE")) return@withTransaction old
-            val task = old.taskId?.let { dao.task(it) }
+            val invalidTarget = if (old.focusSessionId != null) {
+                val linked = dao.session(old.focusSessionId)
+                linked == null || linked.ended
+            } else {
+                val task = old.taskId?.let { dao.task(it) }
+                task == null || task.resolved
+            }
             val next = when {
-                task == null || task.resolved -> old.copy(phase = "STOPPED", revision = old.revision + 1)
+                invalidTarget -> old.copy(phase = "STOPPED", revision = old.revision + 1)
                 old.phase == "RUNNING" && remaining(old) == 0L -> old.copy(phase = "DUE", remainingMillis = 0)
                 old.phase == "RUNNING" && old.bootCount != boot -> {
                     val left = remaining(old)
@@ -58,6 +64,67 @@ class BreakRepository(private val context: Context, private val db: KinDatabase,
         if (value?.phase == "STOPPED") scheduler.cancelBreak(id)
         return value
     }
+
+    suspend fun beginFocusBreak(focusId: Long, minutes: Int): BreakSession {
+        require(minutes in 1..BreakPolicy.MAX_FOCUS_BREAK_MINUTES) {
+            "Mid-focus scrolling breaks are limited to ${BreakPolicy.MAX_FOCUS_BREAK_MINUTES} minutes max so you stay in rhythm."
+        }
+        val created = db.withTransaction {
+            val existingBreak = dao.currentBreak()
+            require(existingBreak == null || existingBreak.phase == "FOCUSING") { "Finish or stop the current break first." }
+            val session = dao.session(focusId) ?: error("No active focus session.")
+            require(!session.ended) { "This focus session has already ended." }
+            require(dao.focusBreakCount(focusId) < BreakPolicy.MAX_FOCUS_BREAKS_PER_SESSION) {
+                "You've already taken your 10-minute scrolling break for this focus session. Finish your focus block first — you've got this!"
+            }
+            val savedRemaining = focus.remaining(session)
+            require(savedRemaining > 0L) { "This focus session is already complete." }
+            if (session.running) {
+                dao.updateSession(session.copy(remainingMillis = savedRemaining, running = false))
+            }
+            val goalTitle = session.taskId?.let { dao.task(it)?.goalId }?.let { dao.goal(it)?.title }.orEmpty()
+            val duration = minutes * 60_000L
+            val initial = BreakSession(
+                taskId = session.taskId,
+                taskTitle = session.taskTitle,
+                goalTitle = goalTitle,
+                durationMillis = duration,
+                remainingMillis = duration,
+                startedElapsed = elapsed(),
+                bootCount = boot,
+                dueAtWall = wall() + duration,
+                phase = "RUNNING",
+                focusSessionId = session.id
+            )
+            initial.copy(id = dao.insertBreak(initial))
+        }
+        scheduler.cancelFocus(focusId)
+        scheduler.breakTimer(created, remaining(created))
+        return created
+    }
+
+    suspend fun resumeFocusFromBreak(breakId: Long, revision: Int): Boolean {
+        val resumed = db.withTransaction {
+            val old = dao.breakSession(breakId) ?: return@withTransaction null
+            val focusId = old.focusSessionId ?: return@withTransaction null
+            if (old.revision != revision || old.phase !in setOf("RUNNING", "PAUSED", "DUE")) return@withTransaction null
+            val session = dao.session(focusId)
+            if (session == null || session.ended) {
+                dao.updateBreak(old.copy(phase = "STOPPED", revision = old.revision + 1))
+                return@withTransaction null
+            }
+            dao.updateBreak(old.copy(phase = "COMPLETED", revision = old.revision + 1))
+            if (!session.running) {
+                dao.updateSession(session.copy(startedElapsed = elapsed(), bootCount = boot, running = true))
+            }
+            session.id to session.remainingMillis
+        } ?: return false
+        scheduler.cancelBreak(breakId)
+        cancelReminder(breakId)
+        scheduler.focus(resumed.first, resumed.second)
+        return true
+    }
+
     suspend fun pause(id: Long, revision: Int): Boolean {
         refresh(id)
         return mutate(id, revision, setOf("RUNNING")) { old -> old.copy(phase = "PAUSED", remainingMillis = remaining(old)) }
@@ -69,17 +136,27 @@ class BreakRepository(private val context: Context, private val db: KinDatabase,
         val pref = (context.applicationContext as app.kin.KinApplication).preferences.flow.first()
         val duration = minutes ?: pref.snoozeMinutes
         require(duration in 1..180)
-        return mutate(id, revision, setOf("DUE"), allowed = { AlertPolicy.canSnooze(it.snoozeCount, pref.snoozeLimit) }) { old ->
+        return mutate(id, revision, setOf("DUE"), allowed = { it.focusSessionId == null && AlertPolicy.canSnooze(it.snoozeCount, pref.snoozeLimit) }) { old ->
             old.copy(phase = "RUNNING", remainingMillis = duration * 60_000L, startedElapsed = elapsed(),
                 bootCount = boot, dueAtWall = wall() + duration * 60_000L, snoozeCount = old.snoozeCount + 1)
         }
     }
     suspend fun stop(id: Long, revision: Int, penalizeXp: Boolean = false): Boolean {
+        var stoppedFocusId: Long? = null
         val value = db.withTransaction {
             val old = dao.breakSession(id) ?: return@withTransaction null
             if (old.revision != revision || old.phase !in setOf("RUNNING", "PAUSED", "DUE")) return@withTransaction null
             val updated = old.copy(phase = "STOPPED", revision = old.revision + 1)
             dao.updateBreak(updated)
+            old.focusSessionId?.let { focusId ->
+                dao.session(focusId)?.takeIf { !it.ended }?.let { session ->
+                    dao.updateSession(session.copy(ended = true, running = false, remainingMillis = focus.remaining(session)))
+                }
+                dao.breakForFocus(focusId)?.let { cycle ->
+                    dao.updateBreak(cycle.copy(phase = "STOPPED", revision = cycle.revision + 1))
+                }
+                stoppedFocusId = focusId
+            }
             if (penalizeXp) {
                 dao.initCompanion(CompanionState())
                 dao.penalize(Rewards.BREAK_STOP_PENALTY)
@@ -87,6 +164,7 @@ class BreakRepository(private val context: Context, private val db: KinDatabase,
             updated
         } ?: return false
         scheduler.cancelBreak(id)
+        stoppedFocusId?.let(scheduler::cancelFocus)
         return true
     }
 

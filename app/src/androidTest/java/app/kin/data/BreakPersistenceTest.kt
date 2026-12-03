@@ -133,4 +133,69 @@ class BreakPersistenceTest {
         assertFalse(breaks.stop(value.id, value.revision, penalizeXp = true))
         assertEquals(15, db.dao().companion().first()!!.xp)
     }
+
+    @Test fun midFocusBreakPausesFocusEnforcesMaxTenMinutesAndOnePerSession() = runBlocking {
+        repo.saveTask(Task(title = "Write essay"))
+        val task = db.dao().allTasks().single()
+        val focusId = repo.startFocus(25, task).also { focusIds += it }
+        elapsed += 60_000L; wall += 60_000L
+
+        assertTrue(runCatching { breaks.beginFocusBreak(focusId, 11) }.isFailure)
+
+        val focusBreak = breaks.beginFocusBreak(focusId, 10).also { ids += it.id }
+        assertTrue(focusBreak.isFocusBreak())
+        assertEquals(focusId, focusBreak.focusSessionId)
+        assertEquals(600_000L, focusBreak.durationMillis)
+        assertFalse(db.dao().session(focusId)!!.running)
+        assertEquals(24 * 60_000L, repo.remaining(db.dao().session(focusId)!!))
+        assertEquals(1, db.dao().focusBreakCount(focusId))
+
+        assertTrue(breaks.resumeFocusFromBreak(focusBreak.id, focusBreak.revision))
+        assertTrue(db.dao().session(focusId)!!.running)
+        assertTrue(runCatching { breaks.beginFocusBreak(focusId, 5) }.isFailure)
+    }
+
+    @Test fun midFocusBreakCannotBeSnoozedAndResumesExactFocusRemainingTime() = runBlocking {
+        val focusId = repo.startFocus(20, null).also { focusIds += it }
+        elapsed += 120_000L; wall += 120_000L
+        val expectedRemaining = repo.remaining(db.dao().session(focusId)!!)
+        assertEquals(18 * 60_000L, expectedRemaining)
+
+        val focusBreak = breaks.beginFocusBreak(focusId, 5).also { ids += it.id }
+        elapsed += focusBreak.durationMillis; wall += focusBreak.durationMillis
+        val due = breaks.refresh(focusBreak.id)!!
+        assertEquals("DUE", due.phase)
+        assertFalse(breaks.snooze(due.id, due.revision))
+
+        assertTrue(breaks.resumeFocusFromBreak(due.id, due.revision))
+        val resumedSession = db.dao().session(focusId)!!
+        assertTrue(resumedSession.running)
+        assertEquals(expectedRemaining, repo.remaining(resumedSession))
+        assertEquals("COMPLETED", db.dao().breakSession(due.id)!!.phase)
+    }
+
+    @Test fun stoppingMidFocusBreakAbandonsFocusAndAppliesPenalty() = runBlocking {
+        db.dao().initCompanion(CompanionState(xp = 30))
+        val focusId = repo.startFocus(15, null).also { focusIds += it }
+        val focusBreak = breaks.beginFocusBreak(focusId, 5).also { ids += it.id }
+
+        assertTrue(breaks.stop(focusBreak.id, focusBreak.revision, penalizeXp = true))
+        val endedSession = db.dao().session(focusId)!!
+        assertTrue(endedSession.ended)
+        assertFalse(endedSession.running)
+        assertFalse(endedSession.completed)
+        assertEquals("STOPPED", db.dao().breakSession(focusBreak.id)!!.phase)
+        assertEquals(20, db.dao().companion().first()!!.xp)
+    }
+
+    @Test fun midFocusBreakWorksWithoutLinkedTask() = runBlocking {
+        val focusId = repo.startFocus(10, null).also { focusIds += it }
+        val focusBreak = breaks.beginFocusBreak(focusId, 3).also { ids += it.id }
+        assertNull(focusBreak.taskId)
+        assertEquals("Just a little time for me", focusBreak.taskTitle)
+
+        elapsed += 180_000L; wall += 180_000L
+        val refreshed = breaks.refresh(focusBreak.id)!!
+        assertEquals("DUE", refreshed.phase)
+    }
 }

@@ -70,7 +70,7 @@ fun FloatingSettings(vm: KinViewModel) {
                 StatusPill(if (accessibilityAllowed && options.scrollDetectionEnabled) "Active" else "Off", active = accessibilityAllowed && options.scrollDetectionEnabled)
             }
             Text(
-                "Detects continuous scrolling offline and pops up a gentle window when you've been scrolling past your limit. Watching a 2–4 min video or typing a comment won't wipe your timer.",
+                "Detects continuous scrolling offline and pops up a gentle window when you've been scrolling past your limit. During active or paused focus sessions (and paused breaks), Focus Scroll Guard checks in after ~12s of scrolling to guide you back to focus.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -80,13 +80,14 @@ fun FloatingSettings(vm: KinViewModel) {
                 color = MaterialTheme.colorScheme.primary
             )
             if (!accessibilityAllowed) {
-                Button(onClick = { showScrollDisclosure = true }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Outlined.TouchApp, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Enable Auto Scroll Detection")
-                }
+                ForestPrimaryButton(
+                    label = "Enable Auto Scroll Detection",
+                    leadingIcon = Icons.Outlined.TouchApp,
+                    onClick = { showScrollDisclosure = true },
+                    height = 48.dp
+                )
             } else {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { settings(ScrollDetectorService.settingsIntent()) }) {
                         Text("Accessibility settings")
                     }
@@ -99,14 +100,23 @@ fun FloatingSettings(vm: KinViewModel) {
                     ) {
                         Text("Test popup")
                     }
+                    FilledTonalButton(
+                        onClick = {
+                            if (!ScrollDetectorService.previewFocusGuard()) {
+                                notice = "Auto scroll detection is connecting. Toggle it on in Accessibility settings if needed."
+                            }
+                        }
+                    ) {
+                        Text("Test focus guard")
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
                     Text("Scroll alert window", fontWeight = FontWeight.SemiBold)
-                    Text("Show a reminder window when scrolling exceeds your limit.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Show a reminder window when scrolling exceeds your limit or during focus.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Switch(options.scrollDetectionEnabled, { enabled -> vm.action { vm.app.companionMode.scrollDetection(enabled) } })
+                SanctuarySwitch(options.scrollDetectionEnabled, { enabled -> vm.action { vm.app.companionMode.scrollDetection(enabled) } })
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 8.dp)) {
@@ -118,7 +128,7 @@ fun FloatingSettings(vm: KinViewModel) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-                Switch(options.scrollAllApps, { all -> vm.action { vm.app.companionMode.scrollAllApps(all) } })
+                SanctuarySwitch(options.scrollAllApps, { all -> vm.action { vm.app.companionMode.scrollAllApps(all) } })
             }
 
             if (options.scrollAllApps) {
@@ -221,7 +231,7 @@ fun FloatingSettings(vm: KinViewModel) {
                     Column(Modifier.weight(1f)) {
                         Text("App-time reminders${if (!usageAllowed) " · permission off" else ""}", fontWeight = FontWeight.Medium)
                     }
-                    Switch(options.monitorUsage, { enabled -> vm.action { vm.app.companionMode.monitoring(enabled) } }, enabled = usageAllowed || options.monitorUsage)
+                    SanctuarySwitch(options.monitorUsage, { enabled -> vm.action { vm.app.companionMode.monitoring(enabled) } }, enabled = usageAllowed || options.monitorUsage)
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(

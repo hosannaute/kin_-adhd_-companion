@@ -49,7 +49,7 @@ fun SettingsScreen(vm: KinViewModel, pref: UserPreferences, openFocus: () -> Uni
     if (timerCheck) { TimerCheckScreen(vm, { timerCheck = false }, openFocus); return }
     val context = LocalContext.current
     val versionName = remember(context) {
-        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "1.1.0"
+        runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "1.2.0"
     }
     var enabled by remember { mutableStateOf(NotificationManagerCompat.from(context).areNotificationsEnabled()) }
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
@@ -102,7 +102,11 @@ fun SettingsScreen(vm: KinViewModel, pref: UserPreferences, openFocus: () -> Uni
                 SoftCard {
                     Text("Companion window setup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text("Check permissions, test a real window over other apps, and review background battery settings.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Button(onClick = { setup = true }, modifier = Modifier.fillMaxWidth()) { Text("Review permissions and test window") }
+                    ForestPrimaryButton(
+                        label = "Review permissions and test window",
+                        onClick = { setup = true },
+                        height = 48.dp
+                    )
                     OutlinedButton(onClick = { timerCheck = true }, modifier = Modifier.fillMaxWidth()) { Text("Check timer on this phone") }
                 }
             }
@@ -138,10 +142,10 @@ fun SettingsScreen(vm: KinViewModel, pref: UserPreferences, openFocus: () -> Uni
                     Text(if (pref.reminderStyle == ReminderStyle.GENTLE) "Encouragement and a small next step." else "A direct reminder of your chosen task and goal.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     ChoiceList("Break snooze length", "${pref.snoozeMinutes} minutes", listOf(5, 10, 15).map { it.toString() to "$it minutes" }) { vm.action { vm.app.preferences.setSnoozeMinutes(it.toInt()) } }
                     ChoiceList("Break snooze limit", if (pref.snoozeLimit == 0) "Unlimited" else "${pref.snoozeLimit} per break", listOf("0" to "Unlimited", "1" to "1 per break", "3" to "3 per break")) { vm.action { vm.app.preferences.setSnoozeLimit(it.toInt()) } }
-                    Text("Reaching your chosen limit removes Snooze. You can still start the task or end the break.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Reaching your chosen limit removes Snooze. Mid-focus scrolling breaks are always capped at 10 minutes (1 per session) with no snooze.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            item { FilledTonalButton(onClick = openFocus, modifier = Modifier.fillMaxWidth()) { Text("Open focus timer") } }
+            item { SandSecondaryButton(label = "Open focus timer", onClick = openFocus) }
         }
         if (show(SettingsFilter.COMPANION)) {
             item { SettingsSectionHeader(Icons.Outlined.AutoAwesome, "COMPANION & APPEARANCE") }
@@ -190,6 +194,6 @@ private fun PreferenceSwitch(title: String, description: String, checked: Boolea
             Text(title, fontWeight = FontWeight.Medium)
             Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        Switch(checked, change)
+        SanctuarySwitch(checked, change)
     }
 }
