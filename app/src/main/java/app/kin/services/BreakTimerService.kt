@@ -291,10 +291,25 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                             ) {
                                 // Strict-but-gentle: allow Collapse during 4s snooze banner, never when break is DUE.
                                 if (acknowledgment && rest.phase != "DUE") {
-                                    androidx.compose.material3.FilledTonalButton(
+                                    androidx.compose.material3.Surface(
                                         onClick = { collapse() },
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                                    ) { androidx.compose.material3.Text("Collapse") }
+                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(999.dp),
+                                        color = androidx.compose.ui.graphics.Color(0xFF1A3728).copy(alpha = 0.94f),
+                                        contentColor = androidx.compose.ui.graphics.Color(0xFFF8F7F2),
+                                        shadowElevation = 4.dp,
+                                        border = androidx.compose.foundation.BorderStroke(
+                                            1.dp,
+                                            androidx.compose.ui.graphics.Color(0xFF88A98E).copy(alpha = 0.6f)
+                                        )
+                                    ) {
+                                        androidx.compose.material3.Text(
+                                            "Collapse",
+                                            androidx.compose.ui.Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                                            style = androidx.compose.material3.MaterialTheme.typography.labelMedium,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                            color = androidx.compose.ui.graphics.Color(0xFFF8F7F2)
+                                        )
+                                    }
                                     androidx.compose.foundation.layout.Spacer(androidx.compose.ui.Modifier.height(8.dp))
                                 }
                                 BreakPromptPanel(
@@ -372,7 +387,9 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                                 else if (work != null) app.repository.stopFocus(work.id)
                                 tick()
                             }
-                        }
+                        },
+                        stage = stage,
+                        reducedMotion = preference.reducedMotion
                     )
                 } }
             })

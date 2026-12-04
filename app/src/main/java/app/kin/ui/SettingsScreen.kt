@@ -10,6 +10,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.*
@@ -64,6 +65,7 @@ fun SettingsScreen(vm: KinViewModel, pref: UserPreferences, openFocus: () -> Uni
     var name by remember(pref.name) { mutableStateOf(pref.name) }
     var filter by rememberSaveable { mutableStateOf(SettingsFilter.ALL) }
     fun show(section: SettingsFilter) = filter == SettingsFilter.ALL || filter == section
+    val chipColors = sanctuaryFilterChipColors()
 
     LazyColumn(
         Modifier.fillMaxSize().testTag("settings_screen"),
@@ -87,10 +89,14 @@ fun SettingsScreen(vm: KinViewModel, pref: UserPreferences, openFocus: () -> Uni
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 SettingsFilter.entries.forEach { tab ->
+                    val isSelected = filter == tab
                     FilterChip(
-                        selected = filter == tab,
+                        selected = isSelected,
                         onClick = { filter = tab },
-                        label = { Text(tab.label) }
+                        label = { Text(tab.label) },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = chipColors,
+                        border = sanctuaryFilterChipBorder(isSelected)
                     )
                 }
             }
@@ -107,7 +113,7 @@ fun SettingsScreen(vm: KinViewModel, pref: UserPreferences, openFocus: () -> Uni
                         onClick = { setup = true },
                         height = 48.dp
                     )
-                    OutlinedButton(onClick = { timerCheck = true }, modifier = Modifier.fillMaxWidth()) { Text("Check timer on this phone") }
+                    SanctuaryOutlinedButton(label = "Check timer on this phone", onClick = { timerCheck = true }, height = 46.dp)
                 }
             }
         }
@@ -125,10 +131,14 @@ fun SettingsScreen(vm: KinViewModel, pref: UserPreferences, openFocus: () -> Uni
                         }
                     }
                     Text(if (enabled) "Android notifications are enabled." else "Android notifications are off. Tasks and timers still work.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    OutlinedButton(onClick = {
-                        if (Build.VERSION.SDK_INT >= 33 && !enabled) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        else context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-                    }) { Text(if (enabled) "Android notification settings" else "Enable notifications") }
+                    SanctuaryOutlinedButton(
+                        label = if (enabled) "Android notification settings" else "Enable notifications",
+                        onClick = {
+                            if (Build.VERSION.SDK_INT >= 33 && !enabled) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            else context.startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                        },
+                        height = 46.dp
+                    )
                     val hours = (0..23).map { it.toString() to "%02d:00".format(it) }
                     ChoiceList("Quiet hours start", "%02d:00".format(pref.quietStart), hours) { vm.savePreferences(pref.copy(quietStart = it.toInt())) }
                     ChoiceList("Quiet hours end", "%02d:00".format(pref.quietEnd), hours) { vm.savePreferences(pref.copy(quietEnd = it.toInt())) }
@@ -153,7 +163,14 @@ fun SettingsScreen(vm: KinViewModel, pref: UserPreferences, openFocus: () -> Uni
                 SoftCard {
                     Text("Your companion", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedTextField(name, { name = it.take(32) }, modifier = Modifier.weight(1f), label = { Text("Companion name") }, singleLine = true)
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = { name = it.take(32) },
+                            modifier = Modifier.weight(1f),
+                            label = { Text("Companion name") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(16.dp)
+                        )
                         TextButton(onClick = { vm.savePreferences(pref.copy(name = name)) }, enabled = name.isNotBlank() && name != pref.name) { Text("Save") }
                     }
                     PreferenceSwitch("Reduced motion", "Still artwork with no breathing or blinking.", pref.reducedMotion) { vm.savePreferences(pref.copy(reducedMotion = it)) }

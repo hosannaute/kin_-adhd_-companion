@@ -256,8 +256,13 @@ fun WorldScreen(vm: KinViewModel, pref: UserPreferences, openChat: () -> Unit = 
                             color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerLow,
                             border = BorderStroke(if (isCurrent) 1.5.dp else 1.dp, if (isCurrent) MaterialTheme.colorScheme.primary else palette.cardBorder.copy(alpha = 0.6f))
                         ) {
-                            Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                CompanionArt(evolution, true, Modifier.size(66.dp))
+                            Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                CompanionMedallion(
+                                    evolution,
+                                    pref.reducedMotion,
+                                    size = 68.dp,
+                                    mood = if (isCurrent) CreatureMood.WAVING else CreatureMood.IDLE
+                                )
                                 Text(evolution.label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center, maxLines = 2)
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                                     Text(
@@ -296,10 +301,21 @@ fun WorldScreen(vm: KinViewModel, pref: UserPreferences, openChat: () -> Unit = 
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("Your goals", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                FilledTonalButton(onClick = { editing = null; goalEditor = true }, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)) {
-                    Icon(Icons.Outlined.Add, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Add goal")
+                Surface(
+                    onClick = { editing = null; goalEditor = true },
+                    shape = RoundedCornerShape(999.dp),
+                    color = palette.sandContainer,
+                    contentColor = palette.sandOnContainer,
+                    border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.7f))
+                ) {
+                    Row(
+                        Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(Icons.Outlined.Add, null, Modifier.size(16.dp), tint = palette.sandIcon)
+                        Text("Add goal", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
@@ -352,13 +368,28 @@ fun WorldScreen(vm: KinViewModel, pref: UserPreferences, openChat: () -> Unit = 
     }
     if (goalEditor) GoalEditor(editing, { goalEditor = false }, { vm.action { vm.repository.saveGoal(it) }; goalEditor = false })
     deleting?.let { goal ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete this goal?") },
-            text = { Text("Its tasks will be kept without a goal association. Earned XP stays with you.") },
-            confirmButton = { TextButton(onClick = { vm.action { vm.repository.deleteGoal(goal.id) }; deleting = null }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep") } }
-        )
+        SanctuaryDialog(
+            title = "Delete this goal?",
+            tone = SanctuaryWindowTone.TERRACOTTA,
+            onDismiss = { deleting = null },
+            actions = {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SanctuaryOutlinedButton("Keep", onClick = { deleting = null }, modifier = Modifier.weight(1f), height = 44.dp)
+                    SandSecondaryButton(
+                        label = "Delete",
+                        onClick = { vm.action { vm.repository.deleteGoal(goal.id) }; deleting = null },
+                        modifier = Modifier.weight(1f),
+                        height = 44.dp
+                    )
+                }
+            }
+        ) {
+            Text(
+                "Its tasks will be kept without a goal association. Earned XP stays with you.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -399,16 +430,37 @@ private fun EvolutionMedallion(
 private fun GoalEditor(goal: PersonalGoal?, dismiss: () -> Unit, save: (PersonalGoal) -> Unit) {
     var title by remember { mutableStateOf(goal?.title ?: "") }
     var why by remember { mutableStateOf(goal?.why ?: "") }
-    AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text("A direction for you") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                OutlinedTextField(title, { title = it }, label = { Text("Who do you want to become?") })
-                OutlinedTextField(why, { why = it }, label = { Text("Why does this matter to you?") }, minLines = 3)
+    SanctuaryDialog(
+        title = "A direction for you",
+        subtitle = "Set a gentle guiding intention.",
+        onDismiss = dismiss,
+        actions = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SanctuaryOutlinedButton("Cancel", onClick = dismiss, modifier = Modifier.weight(1f), height = 44.dp)
+                ForestPrimaryButton(
+                    label = "Save goal",
+                    enabled = title.isNotBlank(),
+                    onClick = { save((goal ?: PersonalGoal(title = title, why = why)).copy(title = title, why = why)) },
+                    modifier = Modifier.weight(1f),
+                    height = 44.dp
+                )
             }
-        },
-        confirmButton = { TextButton(onClick = { save((goal ?: PersonalGoal(title = title, why = why)).copy(title = title, why = why)) }, enabled = title.isNotBlank()) { Text("Save goal") } },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } }
-    )
+        }
+    ) {
+        OutlinedTextField(
+            value = title,
+            onValueChange = { title = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Who do you want to become?") },
+            shape = RoundedCornerShape(16.dp)
+        )
+        OutlinedTextField(
+            value = why,
+            onValueChange = { why = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Why does this matter to you?") },
+            minLines = 3,
+            shape = RoundedCornerShape(16.dp)
+        )
+    }
 }

@@ -27,6 +27,7 @@ import app.kin.domain.Evolution
 import app.kin.ui.*
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 
 /** User-triggered, short-lived permission test. Never creates or modifies a timer. */
 class OverlayPreviewService : Service(), LifecycleOwner, SavedStateRegistryOwner {
@@ -60,7 +61,12 @@ class OverlayPreviewService : Service(), LifecycleOwner, SavedStateRegistryOwner
                 while (isActive && SystemClock.elapsedRealtime() < deadline) {
                     if (!Settings.canDrawOverlays(this@OverlayPreviewService)) break
                     val unlocked = !getSystemService(KeyguardManager::class.java).isKeyguardLocked && getSystemService(PowerManager::class.java).isInteractive
-                    if (!KinVisibility.resumed.value && unlocked && root == null) show()
+                    if (!KinVisibility.resumed.value && unlocked && root == null) {
+                        val app = application as KinApplication
+                        val prefs = runCatching { app.preferences.flow.first() }.getOrNull()
+                        val stage = runCatching { Evolution.at(app.database.dao().companion().first()?.xp ?: 0) }.getOrDefault(Evolution.CURIOUS)
+                        show(prefs?.darkMode ?: false, stage, prefs?.reducedMotion ?: false)
+                    }
                     if (KinVisibility.resumed.value && root != null) break
                     delay(250)
                 }
@@ -69,41 +75,49 @@ class OverlayPreviewService : Service(), LifecycleOwner, SavedStateRegistryOwner
         return START_NOT_STICKY
     }
     @Suppress("DEPRECATION")
-    private fun show() {
+    private fun show(dark: Boolean, stage: Evolution, reducedMotion: Boolean) {
         val windows = getSystemService(WindowManager::class.java)
         val metrics = DisplayMetrics().also { windows.defaultDisplay.getRealMetrics(it) }
         val view = FrameLayout(this).apply {
             setViewTreeLifecycleOwner(this@OverlayPreviewService); setViewTreeSavedStateRegistryOwner(this@OverlayPreviewService)
             addView(ComposeView(this@OverlayPreviewService).apply {
                 setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindowOrReleasedFromPool)
-                setContent { KinTheme(false) {
+                setContent { KinTheme(dark) {
                     Box(
-                        Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.52f)).padding(16.dp),
+                        Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.56f)).padding(16.dp),
                         contentAlignment = androidx.compose.ui.Alignment.Center
                     ) {
-                        Surface(
-                            Modifier.widthIn(max = 340.dp),
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(28.dp),
-                            shadowElevation = 12.dp
+                        Box(
+                            Modifier
+                                .widthIn(max = 380.dp)
+                                .heightIn(max = (metrics.heightPixels / metrics.density - 80).coerceAtLeast(180f).dp)
+                                .verticalScroll(rememberScrollState())
                         ) {
-                            Column(
-                                Modifier.heightIn(max = (metrics.heightPixels / metrics.density - 80).coerceAtLeast(180f).dp)
-                                    .verticalScroll(rememberScrollState()).padding(20.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            SanctuaryOverlayWindow(
+                                title = "Your companion window works",
+                                subtitle = stage.label,
+                                badge = "WINDOW PREVIEW",
+                                tone = SanctuaryWindowTone.FOREST,
+                                stage = stage,
+                                reducedMotion = reducedMotion,
+                                mood = CreatureMood.WAVING,
+                                companionSize = 68.dp
                             ) {
-                                Text("Your companion window works", style = MaterialTheme.typography.titleLarge)
-                                CompanionArt(Evolution.CURIOUS, true, Modifier.fillMaxWidth().height(160.dp), CreatureMood.WAVING)
-                                Text("This is a test reminder over another app. When your break ends, Start task and Snooze will appear here.")
-                                Button(
+                                Text(
+                                    "This is a test reminder over another app. When your break ends, Start task and Snooze will appear here.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                ForestPrimaryButton(
+                                    label = "Back to KIN",
                                     onClick = {
                                         stopSelf()
                                         try { startActivity(Intent(this@OverlayPreviewService, MainActivity::class.java)
                                             .setAction(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                                             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)) }
                                         catch (_: RuntimeException) { /* The user can reopen KIN normally. */ }
-                                    },
-                                    modifier = Modifier.fillMaxWidth()
-                                ) { Text("Back to KIN") }
+                                    }
+                                )
                             }
                         }
                     }

@@ -705,13 +705,28 @@ fun TasksScreen(vm: KinViewModel, openFocus: () -> Unit, requestedTaskId: Long? 
         onSnooze = editing?.let { task -> { vm.action { vm.repository.snooze(task.id); showEditor = false } } }
     )
     deleting?.let { task ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Delete this adventure?") },
-            text = { Text("${task.title} will be removed. Your earned XP stays with you.") },
-            confirmButton = { TextButton(onClick = { vm.action { vm.repository.deleteTask(task.id) }; deleting = null }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { deleting = null }) { Text("Keep it") } }
-        )
+        SanctuaryDialog(
+            title = "Delete this adventure?",
+            tone = SanctuaryWindowTone.TERRACOTTA,
+            onDismiss = { deleting = null },
+            actions = {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SanctuaryOutlinedButton("Keep it", onClick = { deleting = null }, modifier = Modifier.weight(1f), height = 44.dp)
+                    SandSecondaryButton(
+                        label = "Delete",
+                        onClick = { vm.action { vm.repository.deleteTask(task.id) }; deleting = null },
+                        modifier = Modifier.weight(1f),
+                        height = 44.dp
+                    )
+                }
+            }
+        ) {
+            Text(
+                "${task.title} will be removed. Your earned XP stays with you.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
     options?.takeIf { optionsId == it.id }?.let { snapshot ->
         val task = tasks.firstOrNull { it.id == snapshot.id } ?: snapshot

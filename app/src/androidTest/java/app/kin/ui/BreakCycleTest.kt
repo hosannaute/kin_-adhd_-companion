@@ -115,6 +115,7 @@ class BreakCycleTest {
         if (android.os.Build.VERSION.SDK_INT >= 33) automation.grantRuntimePermission(app.packageName, android.Manifest.permission.POST_NOTIFICATIONS)
         app.database.dao().currentFocus()?.let { app.repository.stopFocus(it.id) }
         app.database.dao().currentBreak()?.let { app.breaks.stop(it.id, it.revision) }
+        app.completions.clear()
         app.stopService(Intent(app, BreakTimerService::class.java)); FloatingCompanionService.stop(app)
         await { !BreakTimerService.status.value.running && !FloatingCompanionService.status.value.running }
         app.preferences.markPermissionSetupReviewed()
@@ -148,6 +149,7 @@ class BreakCycleTest {
         }
         app.database.dao().currentFocus()?.let { app.repository.stopFocus(it.id) }
         app.database.dao().currentBreak()?.let { app.breaks.stop(it.id, it.revision) }
+        app.completions.clear()
         app.stopService(Intent(app, BreakTimerService::class.java)); FloatingCompanionService.stop(app)
         instrumentation.runOnMainSync {
             listOf(Stage.RESUMED, Stage.PAUSED, Stage.STOPPED, Stage.STARTED).flatMap {
@@ -516,8 +518,8 @@ class BreakCycleTest {
         val focus = app.database.dao().currentFocus()!!
         app.database.dao().updateSession(focus.copy(remainingMillis = 1_500, startedElapsed = SystemClock.elapsedRealtime()))
         await { runBlocking { app.database.dao().session(focus.id)!!.completed } }
-        expect("Focus complete · +15 XP")
-        assertEquals(xp + 15, app.database.dao().companion().first()!!.xp)
+        expect("Focus complete · +65 XP")
+        assertEquals(xp + 65, app.database.dao().companion().first()!!.xp)
         assertFalse(app.repository.refreshFocus(focus.id))
         assertEquals("COMPLETED", app.database.dao().breakSession(value.id)!!.phase)
         compose.onNodeWithTag("focus_screen").performScrollToNode(hasText("Take a break"))
@@ -525,7 +527,7 @@ class BreakCycleTest {
         compose.onNodeWithText("Begin break").performClick()
         expect("Your scrolling break")
         await { runBlocking { app.database.dao().currentBreak()?.let { it.id != value.id } == true } }
-        assertEquals(xp + 15, app.database.dao().companion().first()!!.xp)
+        assertEquals(xp + 65, app.database.dao().companion().first()!!.xp)
     }
 
     @Test(timeout = 120_000) fun pausedBreakRecoversServiceAndExplicitBreakStillRemindsDuringQuietHours() = runBlocking<Unit> {

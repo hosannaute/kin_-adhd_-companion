@@ -388,6 +388,298 @@ fun StatusPill(label: String, active: Boolean, modifier: Modifier = Modifier) {
     }
 }
 
+enum class SanctuaryWindowTone { FOREST, AMBER, TERRACOTTA }
+
+@Composable
+fun sanctuaryWindowColors(tone: SanctuaryWindowTone): Triple<List<Color>, Color, Color> = when (tone) {
+    SanctuaryWindowTone.FOREST -> Triple(
+        listOf(Color(0xFF214231), Color(0xFF12261C)),
+        Color(0xFF88A98E),
+        Color(0xFF9EC29E)
+    )
+    SanctuaryWindowTone.AMBER -> Triple(
+        listOf(Color(0xFF4D3922), Color(0xFF2A1F13)),
+        Color(0xFFE0BE75),
+        Color(0xFFF3D184)
+    )
+    SanctuaryWindowTone.TERRACOTTA -> Triple(
+        listOf(Color(0xFF5C2B29), Color(0xFF341817)),
+        Color(0xFFE0978E),
+        Color(0xFFF3AEA4)
+    )
+}
+
+@Composable
+fun SanctuaryOverlayWindow(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    badge: String? = null,
+    tone: SanctuaryWindowTone = SanctuaryWindowTone.FOREST,
+    stage: Evolution? = Evolution.CURIOUS,
+    reducedMotion: Boolean = false,
+    mood: CreatureMood = CreatureMood.IDLE,
+    companionSize: Dp = 58.dp,
+    headerAction: (@Composable RowScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val palette = KinPalette.current
+    val (headerGradient, borderAccent, badgeAccent) = sanctuaryWindowColors(tone)
+    val shape = RoundedCornerShape(24.dp)
+    Surface(
+        modifier = modifier.fillMaxWidth().widthIn(max = 380.dp),
+        shape = shape,
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        tonalElevation = 0.dp,
+        shadowElevation = 14.dp,
+        border = BorderStroke(1.2.dp, borderAccent.copy(alpha = 0.62f))
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Brush.verticalGradient(headerGradient))
+                    .padding(horizontal = 18.dp, vertical = 14.dp)
+            ) {
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (badge != null || headerAction != null) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            if (badge != null) {
+                                Surface(
+                                    modifier = Modifier.weight(1f, fill = false),
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = badgeAccent.copy(alpha = 0.18f),
+                                    border = BorderStroke(1.dp, badgeAccent.copy(alpha = 0.35f))
+                                ) {
+                                    Text(
+                                        badge,
+                                        Modifier.padding(horizontal = 9.dp, vertical = 3.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFFF6F2E4),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            } else {
+                                Spacer(Modifier.width(1.dp))
+                            }
+                            headerAction?.invoke(this)
+                        }
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (stage != null) {
+                            Box(
+                                Modifier
+                                    .size(companionSize)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.08f))
+                                    .padding(4.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CompanionArt(
+                                    stage = stage,
+                                    reducedMotion = reducedMotion,
+                                    modifier = Modifier.fillMaxSize(),
+                                    mood = mood
+                                )
+                            }
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                title,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFF8F7F2)
+                            )
+                            if (subtitle != null) {
+                                Text(
+                                    subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFDBE6DB)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = palette.cardBorder.copy(alpha = 0.45f))
+            Column(
+                Modifier.fillMaxWidth().padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                content = content
+            )
+        }
+    }
+}
+
+@Composable
+fun SanctuaryOutlinedButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    leadingIcon: ImageVector? = null,
+    destructive: Boolean = false,
+    height: Dp = 48.dp
+) {
+    val palette = KinPalette.current
+    val fg = when {
+        !enabled -> MaterialTheme.colorScheme.onSurfaceVariant
+        destructive -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.onSurface
+    }
+    val borderColor = when {
+        !enabled -> MaterialTheme.colorScheme.outlineVariant
+        destructive -> MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+        else -> palette.cardBorder
+    }
+    val shape = RoundedCornerShape(999.dp)
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = height)
+            .clip(shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        shape = shape,
+        color = Color.Transparent,
+        contentColor = fg,
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Row(
+            Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (leadingIcon != null) {
+                Icon(leadingIcon, contentDescription = null, modifier = Modifier.size(18.dp), tint = fg)
+                Spacer(Modifier.width(8.dp))
+            }
+            Text(
+                label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                color = fg,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+fun sanctuaryFilterChipColors(): SelectableChipColors {
+    val palette = KinPalette.current
+    return FilterChipDefaults.filterChipColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        labelColor = MaterialTheme.colorScheme.onSurface,
+        iconColor = MaterialTheme.colorScheme.primary,
+        selectedContainerColor = palette.forestStart,
+        selectedLabelColor = Color.White,
+        selectedLeadingIconColor = Color.White
+    )
+}
+
+@Composable
+fun sanctuaryFilterChipBorder(selected: Boolean): BorderStroke {
+    val palette = KinPalette.current
+    return BorderStroke(
+        1.dp,
+        if (selected) palette.forestStart else palette.cardBorder.copy(alpha = 0.78f)
+    )
+}
+
+@Composable
+fun SanctuaryDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    tone: SanctuaryWindowTone = SanctuaryWindowTone.FOREST,
+    stage: Evolution? = null,
+    reducedMotion: Boolean = false,
+    mood: CreatureMood = CreatureMood.IDLE,
+    actions: (@Composable ColumnScope.() -> Unit)? = null,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val palette = KinPalette.current
+    val (headerGradient, borderAccent, _) = sanctuaryWindowColors(tone)
+    androidx.compose.ui.window.Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = modifier.fillMaxWidth().widthIn(max = 400.dp).heightIn(max = 650.dp),
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            tonalElevation = 0.dp,
+            shadowElevation = 14.dp,
+            border = BorderStroke(1.dp, borderAccent.copy(alpha = 0.55f))
+        ) {
+            Column(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .background(Brush.verticalGradient(headerGradient))
+                        .padding(horizontal = 20.dp, vertical = 16.dp)
+                ) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        if (stage != null) {
+                            CompanionMedallion(
+                                stage = stage,
+                                reducedMotion = reducedMotion,
+                                size = 48.dp,
+                                mood = mood
+                            )
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                title,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFFF8F7F2)
+                            )
+                            if (subtitle != null) {
+                                Text(
+                                    subtitle,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFDBE6DB)
+                                )
+                            }
+                        }
+                    }
+                }
+                Column(
+                    Modifier
+                        .weight(1f, fill = false)
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(11.dp),
+                    content = content
+                )
+                if (actions != null) {
+                    HorizontalDivider(color = palette.cardBorder.copy(alpha = 0.55f))
+                    Column(
+                        Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        content = actions
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 fun TaskRow(task: Task, complete: () -> Unit, edit: () -> Unit, start: () -> Unit, compact: Boolean = false) {
     val palette = KinPalette.current
@@ -418,9 +710,33 @@ fun TaskRow(task: Task, complete: () -> Unit, edit: () -> Unit, start: () -> Uni
             if (!compact && task.repeatRule != RepeatRule.NONE.name) Text("${RepeatRule.valueOf(task.repeatRule).label} · ${task.repeatZone}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
         if (compact) IconButton(onClick = edit) { Icon(Icons.Outlined.ChevronRight, "Edit ${task.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-        else Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!task.resolved) FilledTonalIconButton(onClick = start, modifier = Modifier.size(44.dp)) { Icon(Icons.Outlined.PlayArrow, "Focus on ${task.title}") }
-            IconButton(onClick = edit, modifier = Modifier.size(44.dp)) { Icon(Icons.Outlined.Edit, "Edit ${task.title}", modifier = Modifier.size(18.dp)) }
+        else Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (!task.resolved) {
+                Surface(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Brush.horizontalGradient(listOf(palette.forestStart, palette.forestEnd)), CircleShape)
+                        .clickable(role = Role.Button, onClick = start),
+                    shape = CircleShape,
+                    color = Color.Transparent,
+                    contentColor = Color.White
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(Icons.Outlined.PlayArrow, "Focus on ${task.title}", tint = Color.White)
+                    }
+                }
+            }
+            Surface(
+                modifier = Modifier.size(40.dp).clip(CircleShape).clickable(role = Role.Button, onClick = edit),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.65f))
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Outlined.Edit, "Edit ${task.title}", modifier = Modifier.size(17.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+            }
         }
     }
 }
@@ -446,89 +762,221 @@ fun TaskEditor(task: Task?, goals: List<PersonalGoal>, onDismiss: () -> Unit, on
     var notesOpen by remember { mutableStateOf(description.isNotBlank()) }
     var customCategory by remember { mutableStateOf(category !in listOf("Personal", "Study", "Work", "Home", "Health")) }
     var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text(if (task == null) "A new adventure" else "Your adventure") },
-        text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            OutlinedTextField(title, { title = it }, label = { Text("Task name") }, singleLine = true)
-            if (notesOpen) OutlinedTextField(description, { description = it }, label = { Text("Notes") }, minLines = 2)
-            else TextButton(onClick = { notesOpen = true }) { Text("Add notes (optional)") }
-            ChoiceList("Category", if (customCategory) "Custom category" else category,
-                listOf("Personal", "Study", "Work", "Home", "Health", "Custom").map { it to it }) {
-                customCategory = it == "Custom"; if (!customCategory) category = it
+    val chipColors = sanctuaryFilterChipColors()
+    SanctuaryDialog(
+        title = if (task == null) "A new adventure" else "Your adventure",
+        subtitle = "Plan calmly — adjust time, repeats, or break steps whenever you like.",
+        onDismiss = onDismiss,
+        actions = {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SanctuaryOutlinedButton("Cancel", onClick = onDismiss, modifier = Modifier.weight(1f), height = 46.dp)
+                ForestPrimaryButton(
+                    label = "Save",
+                    onClick = {
+                        val estimate = minutes.toIntOrNull()
+                        val instant = if (!scheduleChanged && task != null) task.scheduledAt else date.atTime(time).atZone(zone).toInstant().toEpochMilli()
+                        when {
+                            title.isBlank() -> error = "Please give this adventure a name."
+                            estimate == null || estimate !in 1..1440 -> error = "Enter a duration from 1 to 1440 minutes."
+                            else -> onSave((task ?: Task(title = title)).copy(title = title, description = description,
+                                category = category.ifBlank { "Personal" }, minutes = estimate, scheduledAt = instant,
+                                priority = priority, reminder = reminder, goalId = goalId, repeatRule = repeat.name,
+                                repeatZone = zone.id, repeatTime = if (scheduleChanged || task?.repeatRule != repeat.name) time.toString() else task?.repeatTime.orEmpty()))
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    height = 46.dp
+                )
             }
-            if (customCategory) OutlinedTextField(category, { category = it }, label = { Text("Category name") }, singleLine = true)
-            MinutesPicker(minutes, { minutes = it }, listOf(15,30,45,60), "Estimated minutes", 1440)
-            FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                listOf("Today" to 0L, "Tomorrow" to 1L, "Next week" to 7L).forEach { (label, days) ->
-                    FilterChip(date == LocalDate.now(zone).plusDays(days), { date = LocalDate.now(zone).plusDays(days); scheduleChanged = true }, label = { Text(label) })
-                }
+        }
+    ) {
+        OutlinedTextField(
+            value = title,
+            onValueChange = { title = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Task name") },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp)
+        )
+        if (notesOpen) {
+            OutlinedTextField(
+                value = description,
+                onValueChange = { description = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Notes") },
+                minLines = 2,
+                shape = RoundedCornerShape(16.dp)
+            )
+        } else {
+            SanctuaryOutlinedButton("Add notes (optional)", onClick = { notesOpen = true }, height = 42.dp)
+        }
+        ChoiceList("Category", if (customCategory) "Custom category" else category,
+            listOf("Personal", "Study", "Work", "Home", "Health", "Custom").map { it to it }) {
+            customCategory = it == "Custom"; if (!customCategory) category = it
+        }
+        if (customCategory) {
+            OutlinedTextField(
+                value = category,
+                onValueChange = { category = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Category name") },
+                singleLine = true,
+                shape = RoundedCornerShape(16.dp)
+            )
+        }
+        MinutesPicker(minutes, { minutes = it }, listOf(15, 30, 45, 60), "Estimated minutes", 1440)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Today" to 0L, "Tomorrow" to 1L, "Next week" to 7L).forEach { (label, days) ->
+                val isSelected = date == LocalDate.now(zone).plusDays(days)
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { date = LocalDate.now(zone).plusDays(days); scheduleChanged = true },
+                    label = { Text(label) },
+                    shape = RoundedCornerShape(999.dp),
+                    colors = chipColors,
+                    border = sanctuaryFilterChipBorder(isSelected)
+                )
             }
-            OutlinedButton(onClick = {
+        }
+        SanctuaryOutlinedButton(
+            label = "Date: ${date.format(DateTimeFormatter.ofPattern("MMM d, yyyy"))}",
+            leadingIcon = Icons.Outlined.CalendarMonth,
+            onClick = {
                 DatePickerDialog(context, { _, year, month, day -> date = LocalDate.of(year, month + 1, day); scheduleChanged = true },
                     date.year, date.monthValue - 1, date.dayOfMonth).show()
-            }) { Icon(Icons.Outlined.CalendarMonth, null); Text(" Date: ${date.format(DateTimeFormatter.ofPattern("MMM d, yyyy"))}") }
-            OutlinedButton(onClick = {
+            },
+            height = 44.dp
+        )
+        SanctuaryOutlinedButton(
+            label = "Time: ${time.format(DateTimeFormatter.ofPattern("h:mm a"))}",
+            leadingIcon = Icons.Outlined.Schedule,
+            onClick = {
                 TimePickerDialog(context, { _, hour, minute -> time = LocalTime.of(hour, minute); scheduleChanged = true },
                     time.hour, time.minute, DateFormat.is24HourFormat(context)).show()
-            }) { Icon(Icons.Outlined.Schedule, null); Text(" Time: ${time.format(DateTimeFormatter.ofPattern("h:mm a"))}") }
-            Text("Schedule time zone: ${zone.id}", style = MaterialTheme.typography.bodySmall)
-            ChoiceList("Repeat", repeat.label, RepeatRule.entries.map { it.name to it.label }) { repeat = RepeatRule.valueOf(it) }
-            if (repeat != RepeatRule.NONE) Text("Completing or skipping creates the next future date. Missed dates won't pile up. Repeats keep this time zone.",
-                style = MaterialTheme.typography.bodySmall)
-            Text("Priority")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp)) { listOf("Gentle", "Normal", "High").forEachIndexed { i, label ->
-                FilterChip(priority == i, { priority = i }, label = { Text(label) })
-            } }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(reminder, { reminder = it }); Text("Gentle reminder")
+            },
+            height = 44.dp
+        )
+        Text("Schedule time zone: ${zone.id}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ChoiceList("Repeat", repeat.label, RepeatRule.entries.map { it.name to it.label }) { repeat = RepeatRule.valueOf(it) }
+        if (repeat != RepeatRule.NONE) {
+            Text(
+                "Completing or skipping creates the next future date. Missed dates won't pile up. Repeats keep this time zone.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Text("Priority", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Gentle", "Normal", "High").forEachIndexed { i, label ->
+                val isSelected = priority == i
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { priority = i },
+                    label = { Text(label) },
+                    shape = RoundedCornerShape(999.dp),
+                    colors = chipColors,
+                    border = sanctuaryFilterChipBorder(isSelected)
+                )
             }
-            if (goals.isNotEmpty()) ChoiceList("Personal goal", goals.firstOrNull { it.id == goalId }?.title ?: "No goal",
-                listOf("0" to "No goal") + goals.map { it.id.toString() to it.title }) { goalId = it.toLong().takeIf { key -> key > 0 } }
-            if (task != null) {
-                Text(when { task.skipped -> "Skipped · no XP"; task.completed -> "Completed · XP already awarded"; else -> "Snoozed ${task.snoozeCount} times" })
-                if (!task.resolved && onSnooze != null) TextButton(onClick = onSnooze) { Text("Snooze for 10 minutes") }
-                onDelete?.let { TextButton(onClick = it) { Text("Delete task", color = MaterialTheme.colorScheme.error) } }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Checkbox(
+                checked = reminder,
+                onCheckedChange = { reminder = it },
+                colors = CheckboxDefaults.colors(checkedColor = KinPalette.current.forestStart)
+            )
+            Text("Gentle reminder", style = MaterialTheme.typography.bodyMedium)
+        }
+        if (goals.isNotEmpty()) ChoiceList("Personal goal", goals.firstOrNull { it.id == goalId }?.title ?: "No goal",
+            listOf("0" to "No goal") + goals.map { it.id.toString() to it.title }) { goalId = it.toLong().takeIf { key -> key > 0 } }
+        if (task != null) {
+            Text(
+                when {
+                    task.skipped -> "Skipped · no XP"
+                    task.completed -> "Completed · XP already awarded"
+                    else -> "Snoozed ${task.snoozeCount} times"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (!task.resolved && onSnooze != null) {
+                SandSecondaryButton("Snooze for 10 minutes", onClick = onSnooze, height = 44.dp)
             }
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        } }, confirmButton = { TextButton(onClick = {
-            val estimate = minutes.toIntOrNull()
-            val instant = if (!scheduleChanged && task != null) task.scheduledAt else date.atTime(time).atZone(zone).toInstant().toEpochMilli()
-            when {
-                title.isBlank() -> error = "Please give this adventure a name."
-                estimate == null || estimate !in 1..1440 -> error = "Enter a duration from 1 to 1440 minutes."
-                else -> onSave((task ?: Task(title = title)).copy(title = title, description = description,
-                    category = category.ifBlank { "Personal" }, minutes = estimate, scheduledAt = instant,
-                    priority = priority, reminder = reminder, goalId = goalId, repeatRule = repeat.name,
-                    repeatZone = zone.id, repeatTime = if (scheduleChanged || task?.repeatRule != repeat.name) time.toString() else task?.repeatTime.orEmpty()))
+            onDelete?.let {
+                SanctuaryOutlinedButton("Delete task", onClick = it, destructive = true, height = 44.dp)
             }
-        }) { Text("Save") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } })
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+    }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CantStartDialog(vm: KinViewModel, onDismiss: () -> Unit, onFocus: () -> Unit, taskId: Long? = null) {
     var selected by remember { mutableStateOf<Feeling?>(null) }
     val tasks by vm.tasks.collectAsState()
+    val companion by vm.companion.collectAsState()
+    val pref by vm.preferences.collectAsState()
     val task = if (taskId == null) tasks.firstOrNull { !it.resolved } else tasks.firstOrNull { it.id == taskId && !it.resolved }
     val conversation = remember { CompanionConversation() }
     var steps by remember(task?.id) { mutableStateOf(conversation.steps(task?.title ?: "your task").joinToString("\n")) }
-    AlertDialog(onDismissRequest = onDismiss, title = { Text("What's happening?") }, text = {
-        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("You don't have to push through everything.")
+    val chipColors = sanctuaryFilterChipColors()
+    SanctuaryDialog(
+        title = "What's happening?",
+        subtitle = "You don't have to push through everything.",
+        stage = Evolution.at(companion?.xp ?: 0),
+        reducedMotion = pref?.reducedMotion ?: false,
+        mood = CreatureMood.THINKING,
+        onDismiss = onDismiss,
+        actions = {
+            SanctuaryOutlinedButton("Take a breath & close", onClick = onDismiss, height = 46.dp)
+        }
+    ) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Feeling.entries.forEach { feeling ->
-                FilterChip(selected == feeling, { selected = feeling }, label = { Text(feeling.label) })
+                val isSelected = selected == feeling
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { selected = feeling },
+                    label = { Text(feeling.label) },
+                    shape = RoundedCornerShape(999.dp),
+                    colors = chipColors,
+                    border = sanctuaryFilterChipBorder(isSelected)
+                )
             }
-            selected?.let {
-                Text(conversation.support(it, vm.context()))
-                if (task != null && it in listOf(Feeling.OVERWHELMED, Feeling.UNSURE)) {
-                    OutlinedTextField(steps, { value -> steps = value }, label = { Text("Edit your small steps") }, minLines = 3)
-                    Button(onClick = { vm.action { vm.repository.breakDown(task, steps.lines()); onDismiss() } }) { Text("Save steps to task") }
-                }
-                Button(onClick = {
+        }
+        selected?.let {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, KinPalette.current.cardBorder.copy(alpha = 0.65f))
+            ) {
+                Text(
+                    conversation.support(it, vm.context()),
+                    Modifier.padding(12.dp),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+            if (task != null && it in listOf(Feeling.OVERWHELMED, Feeling.UNSURE)) {
+                OutlinedTextField(
+                    value = steps,
+                    onValueChange = { value -> steps = value },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Edit your small steps") },
+                    minLines = 3,
+                    shape = RoundedCornerShape(16.dp)
+                )
+                SandSecondaryButton("Save steps to task", onClick = { vm.action { vm.repository.breakDown(task, steps.lines()); onDismiss() } })
+            }
+            ForestPrimaryButton(
+                label = if (it == Feeling.TIRED) "Try five gentle minutes" else "Try two minutes",
+                onClick = {
                     vm.action {
                         if (vm.repository.dao.currentFocus() == null) vm.repository.startFocus(if (it == Feeling.TIRED) 5 else 2, task)
                         onDismiss(); onFocus()
                     }
-                }) { Text(if (it == Feeling.TIRED) "Try five gentle minutes" else "Try two minutes") }
-            }
+                }
+            )
         }
-    }, confirmButton = { TextButton(onClick = onDismiss) { Text("Take a breath & close") } })
+    }
 }

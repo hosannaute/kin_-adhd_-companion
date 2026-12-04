@@ -315,7 +315,7 @@ fun FocusScreen(
                         if (scrollGuardArmed) {
                             StatusPill("Focus scroll guard armed", active = true)
                         }
-                        CompanionArt(stage, pref.reducedMotion, Modifier.size(84.dp), if (session.running) CreatureMood.IDLE else CreatureMood.SLEEPING)
+                        CompanionMedallion(stage, pref.reducedMotion, size = 84.dp, mood = if (session.running) CreatureMood.IDLE else CreatureMood.SLEEPING)
                         Box(Modifier.size(226.dp), contentAlignment = Alignment.Center) {
                             Surface(
                                 Modifier.fillMaxSize().padding(12.dp),
@@ -326,20 +326,21 @@ fun FocusScreen(
                             CircularProgressIndicator(
                                 progress = { (millis.toFloat() / session.durationMillis).coerceIn(0f, 1f) },
                                 modifier = Modifier.fillMaxSize(),
-                                color = Color(0xFF173E2C),
+                                color = Color(0xFF91C798),
                                 trackColor = Color(0x3DFFFFFF),
                                 strokeWidth = 9.dp
                             )
                             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 Text(
                                     "%02d:%02d".format(seconds / 60, seconds % 60),
-                                    color = Color(0xFF173E2C),
-                                    style = MaterialTheme.typography.displayMedium
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    style = MaterialTheme.typography.displayMedium.copy(fontFeatureSettings = "tnum"),
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Text(
                                     if (!session.running) "Resting for a moment" else "One moment at a time",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = Color(0xFF5B645D)
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 targetXp?.let { XpBadge("Complete for +$it XP", darkStyle = true) }
                             }
@@ -376,16 +377,17 @@ fun FocusScreen(
                     Text("Your movable focus timer bubble appears when you switch apps, and a Congratulations window pops up when time is complete.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     when (timer.availability) {
                         PipAvailability.AVAILABLE -> {
-                            OutlinedButton(onClick = enterPip, modifier = Modifier.fillMaxWidth()) {
-                                Icon(Icons.Outlined.PictureInPictureAlt, null)
-                                Spacer(Modifier.width(6.dp))
-                                Text("Open Picture-in-Picture")
-                            }
+                            SanctuaryOutlinedButton(
+                                label = "Open Picture-in-Picture",
+                                leadingIcon = Icons.Outlined.PictureInPictureAlt,
+                                onClick = enterPip,
+                                height = 46.dp
+                            )
                             Text("Closing the window keeps your session running. Finish early ends it without XP.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         PipAvailability.DISABLED -> {
                             Text("Picture-in-Picture is disabled for KIN in Android settings. Your timer still works here.", style = MaterialTheme.typography.bodySmall)
-                            OutlinedButton(onClick = pipSettings) { Text("Allow Picture-in-Picture") }
+                            SanctuaryOutlinedButton(label = "Allow Picture-in-Picture", onClick = pipSettings, height = 46.dp)
                         }
                         PipAvailability.UNSUPPORTED -> Text("This device doesn't support Picture-in-Picture. Your floating timer still works.", style = MaterialTheme.typography.bodySmall)
                     }
@@ -415,22 +417,32 @@ fun FocusScreen(
         )
     }
     if (confirmFinishEarly) {
-        AlertDialog(
-            onDismissRequest = { confirmFinishEarly = false },
-            title = { Text("Are you sure?") },
-            text = { Text("Ending this focus session early awards 0 XP for ${pref.name}. You can pause briefly or keep focusing instead.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmFinishEarly = false
-                    vm.action { vm.repository.stopFocus(session.id) }
-                }) {
-                    Text("Yes, finish early", color = MaterialTheme.colorScheme.error)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmFinishEarly = false }) { Text("Keep focusing") }
+        SanctuaryDialog(
+            title = "Are you sure?",
+            tone = SanctuaryWindowTone.TERRACOTTA,
+            stage = stage,
+            reducedMotion = pref.reducedMotion,
+            mood = CreatureMood.THINKING,
+            onDismiss = { confirmFinishEarly = false },
+            actions = {
+                ForestPrimaryButton("Keep focusing", onClick = { confirmFinishEarly = false }, height = 46.dp)
+                SanctuaryOutlinedButton(
+                    label = "Yes, finish early",
+                    destructive = true,
+                    onClick = {
+                        confirmFinishEarly = false
+                        vm.action { vm.repository.stopFocus(session.id) }
+                    },
+                    height = 46.dp
+                )
             }
-        )
+        ) {
+            Text(
+                "Ending this focus session early awards 0 XP for ${pref.name}. You can pause briefly or keep focusing instead.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 
@@ -449,7 +461,7 @@ fun ChatScreen(vm: KinViewModel, pref: UserPreferences, onBack: () -> Unit = {})
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
                 }
-                CompanionArt(Evolution.at(companion?.xp ?: 0), true, Modifier.size(46.dp))
+                CompanionMedallion(Evolution.at(companion?.xp ?: 0), pref.reducedMotion, size = 46.dp, mood = CreatureMood.WAVING)
                 Column(Modifier.weight(1f)) {
                     Text(pref.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     StatusPill("Offline companion · guided responses", active = true)
@@ -502,7 +514,19 @@ fun ChatScreen(vm: KinViewModel, pref: UserPreferences, onBack: () -> Unit = {})
         Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceBright).padding(horizontal = 16.dp, vertical = 10.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("Overwhelmed", "Exhausted", "Distracted").forEach { feeling ->
-                    SuggestionChip(onClick = { vm.send("I'm ${feeling.lowercase()}") }, label = { Text(feeling) })
+                    Surface(
+                        onClick = { vm.send("I'm ${feeling.lowercase()}") },
+                        shape = RoundedCornerShape(999.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.8f))
+                    ) {
+                        Text(
+                            feeling,
+                            Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -528,11 +552,28 @@ fun ChatScreen(vm: KinViewModel, pref: UserPreferences, onBack: () -> Unit = {})
             }
         }
     }
-    if (clear) AlertDialog(
-        onDismissRequest = { clear = false },
-        title = { Text("Clear this conversation?") },
-        text = { Text("All messages are stored only on this device. This deletes them permanently.") },
-        confirmButton = { TextButton(onClick = { vm.action { vm.repository.dao.clearMessages() }; clear = false }) { Text("Delete messages") } },
-        dismissButton = { TextButton(onClick = { clear = false }) { Text("Keep") } }
-    )
+    if (clear) {
+        SanctuaryDialog(
+            title = "Clear this conversation?",
+            tone = SanctuaryWindowTone.TERRACOTTA,
+            onDismiss = { clear = false },
+            actions = {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SanctuaryOutlinedButton("Keep", onClick = { clear = false }, modifier = Modifier.weight(1f), height = 44.dp)
+                    SandSecondaryButton(
+                        label = "Delete messages",
+                        onClick = { vm.action { vm.repository.dao.clearMessages() }; clear = false },
+                        modifier = Modifier.weight(1.2f),
+                        height = 44.dp
+                    )
+                }
+            }
+        ) {
+            Text(
+                "All messages are stored only on this device. This deletes them permanently.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }

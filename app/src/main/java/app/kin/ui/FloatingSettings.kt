@@ -2,6 +2,7 @@ package app.kin.ui
 
 import android.content.Intent
 import android.provider.Settings
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -30,6 +31,8 @@ import kotlinx.coroutines.withContext
 @Composable
 fun FloatingSettings(vm: KinViewModel) {
     val context = LocalContext.current
+    val palette = KinPalette.current
+    val chipColors = sanctuaryFilterChipColors()
     val options by vm.app.companionMode.flow.collectAsStateWithLifecycle(CompanionModeOptions())
     val status by FloatingCompanionService.status.collectAsStateWithLifecycle()
     val scrollStatus by ScrollDetectorService.status.collectAsStateWithLifecycle()
@@ -87,27 +90,33 @@ fun FloatingSettings(vm: KinViewModel) {
                     height = 48.dp
                 )
             } else {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { settings(ScrollDetectorService.settingsIntent()) }) {
-                        Text("Accessibility settings")
-                    }
-                    FilledTonalButton(
-                        onClick = {
-                            if (!ScrollDetectorService.preview()) {
-                                notice = "Auto scroll detection is connecting. Toggle it on in Accessibility settings if needed."
-                            }
-                        }
-                    ) {
-                        Text("Test popup")
-                    }
-                    FilledTonalButton(
-                        onClick = {
-                            if (!ScrollDetectorService.previewFocusGuard()) {
-                                notice = "Auto scroll detection is connecting. Toggle it on in Accessibility settings if needed."
-                            }
-                        }
-                    ) {
-                        Text("Test focus guard")
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SanctuaryOutlinedButton(
+                        label = "Accessibility settings",
+                        onClick = { settings(ScrollDetectorService.settingsIntent()) },
+                        height = 44.dp
+                    )
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SandSecondaryButton(
+                            label = "Test popup",
+                            onClick = {
+                                if (!ScrollDetectorService.preview()) {
+                                    notice = "Auto scroll detection is connecting. Toggle it on in Accessibility settings if needed."
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            height = 44.dp
+                        )
+                        SandSecondaryButton(
+                            label = "Test focus guard",
+                            onClick = {
+                                if (!ScrollDetectorService.previewFocusGuard()) {
+                                    notice = "Auto scroll detection is connecting. Toggle it on in Accessibility settings if needed."
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            height = 44.dp
+                        )
                     }
                 }
             }
@@ -139,32 +148,41 @@ fun FloatingSettings(vm: KinViewModel) {
                             InputChip(
                                 selected = false,
                                 onClick = { vm.action { vm.app.companionMode.excludeScrollApp(pkg, false) } },
+                                shape = RoundedCornerShape(999.dp),
+                                colors = InputChipDefaults.inputChipColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                                border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.78f)),
                                 label = { Text(appLabelMap[pkg] ?: pkg.substringAfterLast('.')) },
                                 trailingIcon = { Icon(Icons.Outlined.Close, "Re-enable alerts", Modifier.size(16.dp)) }
                             )
                         }
                     }
                 }
-                OutlinedButton(onClick = { showAppPickerFor = "excluded" }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Outlined.VisibilityOff, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (options.scrollExcludedApps.isEmpty()) "Exclude reading or work apps" else "Manage excluded apps (${options.scrollExcludedApps.size})")
-                }
+                SanctuaryOutlinedButton(
+                    label = if (options.scrollExcludedApps.isEmpty()) "Exclude reading or work apps" else "Manage excluded apps (${options.scrollExcludedApps.size})",
+                    leadingIcon = Icons.Outlined.VisibilityOff,
+                    onClick = { showAppPickerFor = "excluded" },
+                    height = 46.dp
+                )
             } else {
-                OutlinedButton(onClick = { showAppPickerFor = "monitored" }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Outlined.Apps, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (options.selectedApps.isEmpty()) "Choose apps to monitor" else "Monitored apps (${options.selectedApps.size} selected)")
-                }
+                SanctuaryOutlinedButton(
+                    label = if (options.selectedApps.isEmpty()) "Choose apps to monitor" else "Monitored apps (${options.selectedApps.size} selected)",
+                    leadingIcon = Icons.Outlined.Apps,
+                    onClick = { showAppPickerFor = "monitored" },
+                    height = 46.dp
+                )
             }
 
-            Text("Alert after scrolling for (${options.scrollThresholdMinutes} min)", style = MaterialTheme.typography.labelLarge)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Alert after scrolling for (${options.scrollThresholdMinutes} min)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(5, 10, 15, 20, 30).forEach { mins ->
+                    val isSelected = options.scrollThresholdMinutes == mins
                     FilterChip(
-                        selected = options.scrollThresholdMinutes == mins,
+                        selected = isSelected,
                         onClick = { vm.action { vm.app.companionMode.scrollThreshold(mins) } },
-                        label = { Text("$mins min") }
+                        label = { Text("$mins min") },
+                        shape = RoundedCornerShape(999.dp),
+                        colors = chipColors,
+                        border = sanctuaryFilterChipBorder(isSelected)
                     )
                 }
             }
@@ -175,7 +193,8 @@ fun FloatingSettings(vm: KinViewModel) {
                     modifier = Modifier.weight(1f),
                     label = { Text("Custom scroll limit (1–180 min)") },
                     placeholder = { Text(options.scrollThresholdMinutes.toString()) },
-                    singleLine = true
+                    singleLine = true,
+                    shape = RoundedCornerShape(16.dp)
                 )
                 TextButton(
                     onClick = {
@@ -196,15 +215,31 @@ fun FloatingSettings(vm: KinViewModel) {
             Text(status.message, color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelLarge)
             if (!overlayAllowed) {
                 Text("Optional: allow display over other apps. Denying this leaves all core features available.", style = MaterialTheme.typography.bodySmall)
-                OutlinedButton(onClick = { settings(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri())) }) { Text("Allow display over other apps") }
+                SanctuaryOutlinedButton(
+                    label = "Allow display over other apps",
+                    onClick = { settings(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri())) },
+                    height = 46.dp
+                )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = { FloatingCompanionService.start(context) }, enabled = overlayAllowed) {
-                    Text(if (status.running) "Resume floating mode" else "Start floating companion")
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ForestPrimaryButton(
+                    label = if (status.running) "Resume floating mode" else "Start floating companion",
+                    enabled = overlayAllowed,
+                    onClick = { FloatingCompanionService.start(context) },
+                    modifier = Modifier.weight(1f),
+                    height = 48.dp
+                )
+                if (status.running) {
+                    SanctuaryOutlinedButton(
+                        label = "Stop",
+                        destructive = true,
+                        onClick = { FloatingCompanionService.stop(context) },
+                        modifier = Modifier.weight(0.55f),
+                        height = 48.dp
+                    )
                 }
-                if (status.running) OutlinedButton(onClick = { FloatingCompanionService.stop(context) }) { Text("Stop") }
             }
-            HorizontalDivider(color = KinPalette.current.cardBorder.copy(alpha = 0.6f))
+            HorizontalDivider(color = palette.cardBorder.copy(alpha = 0.6f))
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -226,7 +261,13 @@ fun FloatingSettings(vm: KinViewModel) {
             }
             if (usageFallbackOpen) {
                 Text("Measures foreground time in apps you choose without Accessibility. All processing stays on this device; no history is saved or uploaded.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (!usageAllowed) OutlinedButton(onClick = { settings(UsageAccess.settingsIntent()) }) { Text("Choose usage access for KIN") }
+                if (!usageAllowed) {
+                    SanctuaryOutlinedButton(
+                        label = "Choose usage access for KIN",
+                        onClick = { settings(UsageAccess.settingsIntent()) },
+                        height = 46.dp
+                    )
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("App-time reminders${if (!usageAllowed) " · permission off" else ""}", fontWeight = FontWeight.Medium)
@@ -240,18 +281,20 @@ fun FloatingSettings(vm: KinViewModel) {
                         modifier = Modifier.weight(1f),
                         label = { Text("Minutes before check-in (1–180)") },
                         placeholder = { Text(options.thresholdMinutes.toString()) },
-                        singleLine = true
+                        singleLine = true,
+                        shape = RoundedCornerShape(16.dp)
                     )
                     TextButton(
                         onClick = { vm.action { vm.app.companionMode.threshold(threshold.toInt()) }; threshold = "" },
                         enabled = threshold.toIntOrNull()?.let { it in 1..180 } == true
                     ) { Text("Save") }
                 }
-                OutlinedButton(onClick = { showAppPickerFor = "monitored" }, modifier = Modifier.fillMaxWidth()) {
-                    Icon(Icons.Outlined.Apps, null, Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Choose selected apps (${options.selectedApps.size})")
-                }
+                SanctuaryOutlinedButton(
+                    label = "Choose selected apps (${options.selectedApps.size})",
+                    leadingIcon = Icons.Outlined.Apps,
+                    onClick = { showAppPickerFor = "monitored" },
+                    height = 46.dp
+                )
             }
             notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         }
@@ -276,7 +319,7 @@ fun FloatingSettings(vm: KinViewModel) {
         AppSelectionDialog(
             title = if (isExcluded) "Exclude apps from scroll alerts" else "Choose apps to monitor",
             subtitle = if (isExcluded) "Selected apps won't trigger automatic scroll check-ins."
-                else "KIN will monitor continuous scrolling (and app-time fallback) in these apps.",
+            else "KIN will monitor continuous scrolling (and app-time fallback) in these apps.",
             apps = apps,
             selectedPackages = if (isExcluded) options.scrollExcludedApps else options.selectedApps,
             onToggle = { pkg, checked ->
@@ -304,45 +347,46 @@ private fun AppSelectionDialog(
         apps.filter { it.label.contains(search, true) || it.packageName.contains(search, true) }
             .sortedWith(compareByDescending<LaunchableApp> { it.packageName in selectedPackages }.thenBy { it.label.lowercase() })
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title, fontWeight = FontWeight.Bold) },
-        text = {
-            Column(Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                OutlinedTextField(
-                    value = search,
-                    onValueChange = { search = it },
-                    label = { Text("Search installed apps") },
-                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text("${selectedPackages.size} selected", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
-                if (filtered.isEmpty()) {
-                    Text("No matching apps found.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    LazyColumn(Modifier.fillMaxWidth().weight(1f, fill = false)) {
-                        items(filtered, key = { it.packageName }) { app ->
-                            val checked = app.packageName in selectedPackages
-                            Row(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onToggle(app.packageName, !checked) }
-                                    .padding(vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Checkbox(checked = checked, onCheckedChange = { onToggle(app.packageName, it) })
-                                Text(app.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                            }
-                        }
+    SanctuaryDialog(
+        title = title,
+        subtitle = subtitle,
+        onDismiss = onDismiss,
+        actions = {
+            ForestPrimaryButton(label = "Done", onClick = onDismiss, height = 46.dp)
+        }
+    ) {
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            label = { Text("Search installed apps") },
+            leadingIcon = { Icon(Icons.Outlined.Search, null) },
+            singleLine = true,
+            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Text("${selectedPackages.size} selected", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        if (filtered.isEmpty()) {
+            Text("No matching apps found.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 280.dp)) {
+                items(filtered, key = { it.packageName }) { app ->
+                    val checked = app.packageName in selectedPackages
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { onToggle(app.packageName, !checked) }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = { onToggle(app.packageName, it) },
+                            colors = CheckboxDefaults.colors(checkedColor = KinPalette.current.forestStart)
+                        )
+                        Text(app.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(onClick = onDismiss) { Text("Done") }
         }
-    )
+    }
 }

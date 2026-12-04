@@ -7,12 +7,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.outlined.Coffee
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -31,39 +32,45 @@ fun FocusCompletionCard(
     val palette = KinPalette.current
     val earnedXp = Rewards.focusForMillis(session.durationMillis)
     val mins = (session.durationMillis / 60_000L).coerceAtLeast(1)
+    val (headerGradient, borderAccent, _) = sanctuaryWindowColors(SanctuaryWindowTone.FOREST)
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(26.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLowest),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        border = BorderStroke(1.dp, palette.cardBorder)
+        border = BorderStroke(1.2.dp, borderAccent.copy(alpha = 0.6f))
     ) {
         Column(Modifier.fillMaxWidth()) {
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .background(Brush.horizontalGradient(listOf(palette.celebrationStart, palette.celebrationEnd)))
+                    .background(Brush.verticalGradient(headerGradient))
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                CompanionArt(stage, reducedMotion, Modifier.size(64.dp), CreatureMood.CELEBRATING)
+                CompanionMedallion(stage, reducedMotion, size = 66.dp, mood = CreatureMood.CELEBRATING)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Congratulations!", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                    Text(
+                        "Congratulations!",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFF8F7F2)
+                    )
                     Text(
                         "Focus complete · +$earnedXp XP",
                         style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = Color(0xFFF2CD6B),
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         "$mins min focused · Longer sessions earn more XP",
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = Color(0xFFD6E3D7)
                     )
                 }
             }
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "You made time for ${session.taskTitle}. Your progress is saved. You can stop here or enjoy a break.",
                     style = MaterialTheme.typography.bodyMedium,
@@ -93,67 +100,55 @@ fun FocusCompletionOverlayPanel(
     onBreak: () -> Unit,
     onStop: () -> Unit
 ) {
-    val palette = KinPalette.current
     val earnedXp = Rewards.focusForMillis(session.durationMillis)
     val mins = (session.durationMillis / 60_000L).coerceAtLeast(1)
-    Surface(
-        shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 4.dp,
-        shadowElevation = 12.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.4f))
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = maxHeight.dp)
+            .verticalScroll(rememberScrollState()),
+        contentAlignment = Alignment.Center
     ) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(max = maxHeight.dp)
-                .verticalScroll(rememberScrollState()),
-            horizontalAlignment = Alignment.CenterHorizontally
+        SanctuaryOverlayWindow(
+            title = "Congratulations!",
+            subtitle = "Focus complete · $mins min",
+            badge = "+$earnedXp XP EARNED",
+            tone = SanctuaryWindowTone.FOREST,
+            stage = stage,
+            reducedMotion = reducedMotion,
+            mood = CreatureMood.CELEBRATING,
+            companionSize = 68.dp
         ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .background(Brush.verticalGradient(listOf(palette.celebrationStart, palette.celebrationEnd)))
-                    .padding(horizontal = 20.dp, vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            Surface(
+                Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                border = BorderStroke(1.dp, KinPalette.current.cardBorder.copy(alpha = 0.65f))
             ) {
-                XpBadge("+$earnedXp XP earned", darkStyle = true)
-                Text("Congratulations!", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Text(
-                    "Focus complete · $mins min",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold
-                )
-                CompanionArt(stage, reducedMotion, Modifier.fillMaxWidth().height(150.dp), CreatureMood.CELEBRATING)
-            }
-            Column(
-                Modifier.fillMaxWidth().padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Surface(
-                    Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow
+                Column(
+                    Modifier.padding(14.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Column(Modifier.padding(14.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("COMPLETED FOCUS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                        Text(session.taskTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                        Text("$companionName grew stronger from your $mins-minute focus!", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
-                    }
+                    Text("COMPLETED FOCUS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(session.taskTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+                    Text(
+                        "$companionName grew stronger from your $mins-minute focus!",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
                 }
-                ForestPrimaryButton(
-                    label = "Take a break",
-                    leadingIcon = Icons.Outlined.Coffee,
-                    onClick = onBreak
-                )
-                SandSecondaryButton(
-                    label = "Done",
-                    onClick = onStop
-                )
             }
+            ForestPrimaryButton(
+                label = "Take a break",
+                leadingIcon = Icons.Outlined.Coffee,
+                onClick = onBreak
+            )
+            SandSecondaryButton(
+                label = "Done",
+                onClick = onStop
+            )
         }
     }
 }

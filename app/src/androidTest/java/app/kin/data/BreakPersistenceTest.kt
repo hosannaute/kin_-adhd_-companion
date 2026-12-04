@@ -138,7 +138,8 @@ class BreakPersistenceTest {
         repo.saveTask(Task(title = "Write essay"))
         val task = db.dao().allTasks().single()
         val focusId = repo.startFocus(25, task).also { focusIds += it }
-        elapsed += 60_000L; wall += 60_000L
+        val started = db.dao().session(focusId)!!
+        db.dao().updateSession(started.copy(startedElapsed = SystemClock.elapsedRealtime() - 60_000L))
 
         assertTrue(runCatching { breaks.beginFocusBreak(focusId, 11) }.isFailure)
 
@@ -147,7 +148,7 @@ class BreakPersistenceTest {
         assertEquals(focusId, focusBreak.focusSessionId)
         assertEquals(600_000L, focusBreak.durationMillis)
         assertFalse(db.dao().session(focusId)!!.running)
-        assertEquals(24 * 60_000L, repo.remaining(db.dao().session(focusId)!!))
+        assertTrue(repo.remaining(db.dao().session(focusId)!!) in (23 * 60_000L + 50_000L)..(24 * 60_000L + 5_000L))
         assertEquals(1, db.dao().focusBreakCount(focusId))
 
         assertTrue(breaks.resumeFocusFromBreak(focusBreak.id, focusBreak.revision))
@@ -157,11 +158,14 @@ class BreakPersistenceTest {
 
     @Test fun midFocusBreakCannotBeSnoozedAndResumesExactFocusRemainingTime() = runBlocking {
         val focusId = repo.startFocus(20, null).also { focusIds += it }
-        elapsed += 120_000L; wall += 120_000L
-        val expectedRemaining = repo.remaining(db.dao().session(focusId)!!)
-        assertEquals(18 * 60_000L, expectedRemaining)
+        val started = db.dao().session(focusId)!!
+        db.dao().updateSession(started.copy(startedElapsed = SystemClock.elapsedRealtime() - 120_000L))
+        val expectedRange = (17 * 60_000L + 50_000L)..(18 * 60_000L + 5_000L)
+        assertTrue(repo.remaining(db.dao().session(focusId)!!) in expectedRange)
 
         val focusBreak = breaks.beginFocusBreak(focusId, 5).also { ids += it.id }
+        val pausedRemaining = db.dao().session(focusId)!!.remainingMillis
+        assertTrue(pausedRemaining in expectedRange)
         elapsed += focusBreak.durationMillis; wall += focusBreak.durationMillis
         val due = breaks.refresh(focusBreak.id)!!
         assertEquals("DUE", due.phase)
@@ -170,7 +174,7 @@ class BreakPersistenceTest {
         assertTrue(breaks.resumeFocusFromBreak(due.id, due.revision))
         val resumedSession = db.dao().session(focusId)!!
         assertTrue(resumedSession.running)
-        assertEquals(expectedRemaining, repo.remaining(resumedSession))
+        assertEquals(pausedRemaining, resumedSession.remainingMillis)
         assertEquals("COMPLETED", db.dao().breakSession(due.id)!!.phase)
     }
 
@@ -192,7 +196,7 @@ class BreakPersistenceTest {
         val focusId = repo.startFocus(10, null).also { focusIds += it }
         val focusBreak = breaks.beginFocusBreak(focusId, 3).also { ids += it.id }
         assertNull(focusBreak.taskId)
-        assertEquals("Just a little time for me", focusBreak.taskTitle)
+        assertEquals("A little time for you", focusBreak.taskTitle)
 
         elapsed += 180_000L; wall += 180_000L
         val refreshed = breaks.refresh(focusBreak.id)!!

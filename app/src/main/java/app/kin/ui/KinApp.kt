@@ -127,7 +127,7 @@ fun KinApp(vm: KinViewModel, requestedRoute: String?, requestId: Int = 0, taskEn
                         }
                     }
                     if (compact.value) FocusPipContent(vm, pref, timer)
-                    else BreakCycleHost(vm, pref, breakEntry, requestId, { go("focus") })
+                    else BreakCycleHost(vm, pref, breakEntry, requestId, { go("focus") }, currentRoute = entry?.destination?.route)
                 }
             }
         }
