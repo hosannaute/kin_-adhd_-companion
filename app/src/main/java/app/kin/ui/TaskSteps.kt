@@ -3,6 +3,7 @@ package app.kin.ui
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -144,6 +145,12 @@ fun TaskOptions(
                     label = "Start focus",
                     onClick = { vm.reminderStart(task.id); onDismiss(); openFocus() },
                     height = 46.dp
+                )
+                SanctuaryOutlinedButton(
+                    label = "Mark as completed",
+                    leadingIcon = Icons.Filled.Check,
+                    onClick = { vm.action { vm.repository.completeTask(task.id); onDismiss() } },
+                    height = 44.dp
                 )
                 SandSecondaryButton(
                     label = "Snooze for 10 minutes",

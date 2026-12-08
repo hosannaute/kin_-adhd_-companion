@@ -152,12 +152,13 @@ class KinRepository(private val context: Context, private val db: KinDatabase, p
         val delay = db.withTransaction {
             val session = dao.session(id) ?: return@withTransaction null
             if (session.ended || session.running) return@withTransaction null
-            dao.activeFocusBreak(id)?.let { activeBreak ->
-                dao.updateBreak(activeBreak.copy(phase = "COMPLETED", revision = activeBreak.revision + 1))
-                completedBreakId = activeBreak.id
+            val activeBreak = dao.activeFocusBreak(id)
+            val blockingBreak = dao.currentBreak()?.takeIf { it.phase in setOf("RUNNING", "PAUSED", "DUE") }
+            if (blockingBreak != null && blockingBreak.id != activeBreak?.id) return@withTransaction null
+            activeBreak?.let {
+                dao.updateBreak(it.copy(phase = "COMPLETED", revision = it.revision + 1))
+                completedBreakId = it.id
             }
-            val otherBreak = dao.currentBreak()
-            if (otherBreak != null && otherBreak.id != completedBreakId) return@withTransaction null
             dao.updateSession(session.copy(startedElapsed = SystemClock.elapsedRealtime(), bootCount = boot(), running = true))
             session.remainingMillis
         }

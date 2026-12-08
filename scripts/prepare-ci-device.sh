@@ -26,5 +26,16 @@ case "$kin_ci_api" in
     ;;
 esac
 adb shell svc power stayon true
+adb shell settings put system screen_off_timeout 2147483647 || true
+adb shell locksettings set-disabled true || true
 adb shell input keyevent KEYCODE_WAKEUP
-adb shell input keyevent KEYCODE_MENU
+adb shell wm dismiss-keyguard || true
+adb shell input keyevent KEYCODE_MENU || true
+sleep 1
+if adb shell dumpsys window policy 2>/dev/null | grep -Eq 'mShowingLockscreen=true|isStatusBarKeyguard=true'; then
+  adb shell input swipe 500 1800 500 400 || true
+  adb shell wm dismiss-keyguard || true
+  sleep 1
+fi
+kin_ci_keyguard="$(adb shell dumpsys window policy 2>/dev/null | grep -Eo 'mShowingLockscreen=(true|false)|isStatusBarKeyguard=(true|false)' | tr '\n' ' ' || true)"
+printf '::notice title=Emulator keyguard::%s\n' "${kin_ci_keyguard:-unknown}"

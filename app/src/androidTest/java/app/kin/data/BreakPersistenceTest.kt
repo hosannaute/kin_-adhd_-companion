@@ -170,6 +170,18 @@ class BreakPersistenceTest {
         assertTrue(db.dao().session(focusId)!!.running)
     }
 
+    @Test fun pausedFocusStartedFromBreakResumesCleanlyDespiteFocusingBreakRow() = runBlocking {
+        val started = begin()
+        val focusId = breaks.startFocus(started.id, started.revision, 15).also { focusIds += it }
+        assertEquals("FOCUSING", db.dao().breakSession(started.id)!!.phase)
+        repo.pauseFocus(focusId)
+        assertFalse(db.dao().session(focusId)!!.running)
+
+        repo.resumeFocus(focusId)
+        assertTrue(db.dao().session(focusId)!!.running)
+        assertEquals("FOCUSING", db.dao().breakSession(started.id)!!.phase)
+    }
+
     @Test fun midFocusBreakCannotBeSnoozedAndResumesExactFocusRemainingTime() = runBlocking {
         val focusId = repo.startFocus(20, null).also { focusIds += it }
         val started = db.dao().session(focusId)!!

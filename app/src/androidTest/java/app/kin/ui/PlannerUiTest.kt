@@ -100,4 +100,33 @@ class PlannerUiTest {
             expect("Skipped · no XP")
         }
     }
+
+    @Test fun completingTaskTicksAndStoresItInCompletedSection() = runBlocking<Unit> {
+        app.repository.saveTask(Task(title = "Water the plants", minutes = 5))
+        launchTasks().use { scenario ->
+            expect("Your adventures")
+            expect("Water the plants")
+            compose.onNodeWithContentDescription("Complete Water the plants").performScrollTo().performClick()
+            compose.waitUntil(15_000) { runBlocking { app.database.dao().allTasks().single().completed } }
+            compose.onNodeWithTag("tasks_screen").performScrollToNode(hasText("Completed tasks"))
+            compose.onNodeWithText("Completed tasks").assertIsDisplayed()
+            compose.onNodeWithTag("tasks_screen").performScrollToNode(hasContentDescription("Completed Water the plants"))
+            compose.onNodeWithContentDescription("Completed Water the plants").assertIsOn()
+
+            compose.onNodeWithTag("tasks_screen").performScrollToIndex(1)
+            compose.onNodeWithText("Completed").performClick()
+            expect("Completed tasks")
+            compose.onNodeWithTag("tasks_screen").performScrollToNode(hasText("Water the plants"))
+            compose.onNodeWithText("Water the plants").assertIsDisplayed()
+            compose.onNodeWithContentDescription("Completed Water the plants").assertIsOn()
+
+            scenario.recreate()
+            expect("Your adventures")
+            compose.onNodeWithTag("tasks_screen").performScrollToIndex(1)
+            compose.onNodeWithText("Completed").performClick()
+            expect("Completed tasks")
+            compose.onNodeWithTag("tasks_screen").performScrollToNode(hasContentDescription("Completed Water the plants"))
+            compose.onNodeWithContentDescription("Completed Water the plants").assertIsOn()
+        }
+    }
 }

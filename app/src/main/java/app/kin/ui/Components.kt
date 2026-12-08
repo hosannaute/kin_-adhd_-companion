@@ -3,24 +3,29 @@ package app.kin.ui
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.text.format.DateFormat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -28,10 +33,12 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -681,26 +688,132 @@ fun SanctuaryDialog(
 }
 
 @Composable
-fun TaskRow(task: Task, complete: () -> Unit, edit: () -> Unit, start: () -> Unit, compact: Boolean = false) {
+fun TaskRow(
+    task: Task,
+    complete: () -> Unit,
+    edit: () -> Unit,
+    start: () -> Unit,
+    compact: Boolean = false,
+    tickedOverride: Boolean = false,
+    reducedMotion: Boolean = false
+) {
     val palette = KinPalette.current
+    val isTicked = task.completed || tickedOverride
+    val isResolvedUi = task.resolved || tickedOverride
     val priorityColor = when (task.priority) {
         2 -> palette.priorityHigh
         1 -> palette.priorityNormal
         else -> palette.priorityGentle
     }
+    val tickScale by animateFloatAsState(
+        targetValue = if (isTicked) 1f else 0.94f,
+        label = "task_tick_scale"
+    )
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.width(3.dp).height(34.dp).clip(RoundedCornerShape(99.dp)).background(if (task.resolved) MaterialTheme.colorScheme.outlineVariant else priorityColor))
-        IconToggleButton(checked = task.completed, onCheckedChange = { if (!task.resolved) complete() }, enabled = !task.resolved) {
-            Icon(if (task.completed) Icons.Outlined.CheckCircle else Icons.Outlined.RadioButtonUnchecked,
-                "Complete ${task.title}", tint = if (task.completed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline)
+        Box(
+            Modifier
+                .width(3.dp)
+                .height(34.dp)
+                .clip(RoundedCornerShape(99.dp))
+                .background(
+                    when {
+                        isTicked -> palette.forestStart
+                        task.skipped -> MaterialTheme.colorScheme.outlineVariant
+                        else -> priorityColor
+                    }
+                )
+        )
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .toggleable(
+                    value = isTicked,
+                    enabled = !isResolvedUi,
+                    role = Role.Checkbox,
+                    onValueChange = { if (!isResolvedUi) complete() }
+                )
+                .semantics {
+                    contentDescription = when {
+                        task.skipped -> "Skipped ${task.title}"
+                        isTicked -> "Completed ${task.title}"
+                        else -> "Complete ${task.title}"
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            val circleMod = Modifier
+                .size(26.dp)
+                .scale(if (reducedMotion) 1f else tickScale)
+                .clip(CircleShape)
+            when {
+                isTicked -> Box(
+                    modifier = circleMod.background(
+                        Brush.linearGradient(listOf(palette.forestStart, palette.forestEnd)),
+                        CircleShape
+                    ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Filled.Check,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+                task.skipped -> Box(
+                    modifier = circleMod
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape)
+                        .border(1.5.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Outlined.Remove,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+                else -> Box(
+                    modifier = circleMod
+                        .background(MaterialTheme.colorScheme.surfaceContainerLowest, CircleShape)
+                        .border(2.dp, palette.forestStart.copy(alpha = 0.65f), CircleShape)
+                )
+            }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(task.title, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, color = if (task.resolved) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+            Text(
+                task.title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                textDecoration = if (isTicked) TextDecoration.LineThrough else TextDecoration.None,
+                color = if (isResolvedUi) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+            )
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("${task.minutes} min · ${task.category}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                if (!task.resolved) {
+                if (!isResolvedUi) {
                     Surface(shape = RoundedCornerShape(999.dp), color = palette.xpGoldContainer) {
                         Text("+${Rewards.task(task.minutes)} XP", Modifier.padding(horizontal = 7.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = palette.xpGoldOnContainer)
+                    }
+                } else if (isTicked) {
+                    Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.primaryContainer) {
+                        Row(
+                            Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                Icons.Filled.Check,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                if (task.rewarded || tickedOverride) "Done · +${Rewards.task(task.minutes)} XP" else "Done",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
                     }
                 }
             }
@@ -711,7 +824,7 @@ fun TaskRow(task: Task, complete: () -> Unit, edit: () -> Unit, start: () -> Uni
         }
         if (compact) IconButton(onClick = edit) { Icon(Icons.Outlined.ChevronRight, "Edit ${task.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
         else Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (!task.resolved) {
+            if (!isResolvedUi) {
                 Surface(
                     modifier = Modifier
                         .size(44.dp)

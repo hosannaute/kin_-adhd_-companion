@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
@@ -102,6 +103,22 @@ fun HomeScreen(
     val allToday = tasks.filter { it.today() }
     val doneTodayCount = allToday.count { it.completed }
     val today = allToday.filter { !it.resolved }.take(3)
+    val completedToday = allToday.filter { it.completed }
+    var showHomeCompleted by rememberSaveable { mutableStateOf(true) }
+    val tickingIds = remember { mutableStateMapOf<Long, Boolean>() }
+    fun completeWithTick(task: Task) {
+        if (task.resolved || tickingIds[task.id] == true) return
+        if (pref.reducedMotion) {
+            vm.action { vm.repository.completeTask(task.id) }
+        } else {
+            tickingIds[task.id] = true
+            vm.action {
+                delay(420)
+                vm.repository.completeTask(task.id)
+                tickingIds.remove(task.id)
+            }
+        }
+    }
     val palette = KinPalette.current
 
     LazyColumn(
@@ -400,15 +417,18 @@ fun HomeScreen(
         }
         item {
             SoftCard {
-                if (today.isEmpty()) {
+                if (today.isEmpty() && completedToday.isEmpty()) {
                     Text("Make room for one small thing.", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
                     Text("Add a task when you're ready.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else if (today.isEmpty() && completedToday.isNotEmpty()) {
+                    Text("All today's adventures completed!", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text("Your ticked tasks are saved below and in Completed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 today.forEachIndexed { index, task ->
                     if (index > 0) HorizontalDivider(color = palette.cardBorder.copy(alpha = 0.6f))
                     TaskRow(
                         task,
-                        { vm.action { vm.repository.completeTask(task.id) } },
+                        { completeWithTick(task) },
                         { editing = task },
                         {
                             if (vm.focus.value == null) vm.action {
@@ -417,8 +437,45 @@ fun HomeScreen(
                             }
                             openFocus()
                         },
-                        compact = true
+                        compact = true,
+                        tickedOverride = tickingIds[task.id] == true,
+                        reducedMotion = pref.reducedMotion
                     )
+                }
+                if (completedToday.isNotEmpty()) {
+                    if (today.isNotEmpty()) HorizontalDivider(color = palette.cardBorder.copy(alpha = 0.6f))
+                    CompletedSectionHeader(
+                        title = "Completed tasks",
+                        count = completedToday.size,
+                        showCheck = true,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showHomeCompleted = !showHomeCompleted }
+                            .padding(vertical = 4.dp),
+                        trailing = {
+                            Icon(
+                                if (showHomeCompleted) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                contentDescription = if (showHomeCompleted) "Collapse completed tasks" else "Expand completed tasks",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    )
+                    if (showHomeCompleted) {
+                        completedToday.take(5).forEachIndexed { index, task ->
+                            if (index > 0) HorizontalDivider(color = palette.cardBorder.copy(alpha = 0.45f))
+                            TaskRow(
+                                task,
+                                {},
+                                { editing = task },
+                                {},
+                                compact = true,
+                                reducedMotion = pref.reducedMotion
+                            )
+                        }
+                        if (completedToday.size > 5) {
+                            TextButton(onClick = openTasks) { Text("View all ${completedToday.size} completed") }
+                        }
+                    }
                 }
                 TextButton(onClick = openTasks) { Icon(Icons.Outlined.Add, null); Text(" Add an adventure") }
             }
@@ -508,10 +565,13 @@ fun TasksScreen(vm: KinViewModel, openFocus: () -> Unit, requestedTaskId: Long? 
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val goals by vm.goals.collectAsStateWithLifecycle()
     val steps by vm.subtasks.collectAsStateWithLifecycle()
+    val pref by vm.preferences.collectAsStateWithLifecycle()
+    val reducedMotion = pref?.reducedMotion ?: false
     val palette = KinPalette.current
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     var showAll by rememberSaveable { mutableStateOf(false) }
+    var showInlineCompleted by rememberSaveable { mutableStateOf(true) }
     var showEditor by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<Task?>(null) }
     var deleting by remember { mutableStateOf<Task?>(null) }
@@ -520,6 +580,20 @@ fun TasksScreen(vm: KinViewModel, openFocus: () -> Unit, requestedTaskId: Long? 
     var optionsId by rememberSaveable { mutableStateOf<Long?>(null) }
     var options by remember { mutableStateOf<Task?>(null) }
     var handledRequest by rememberSaveable { mutableIntStateOf(-1) }
+    val tickingIds = remember { mutableStateMapOf<Long, Boolean>() }
+    fun completeWithTick(task: Task) {
+        if (task.resolved || tickingIds[task.id] == true) return
+        if (reducedMotion) {
+            vm.action { vm.repository.completeTask(task.id) }
+        } else {
+            tickingIds[task.id] = true
+            vm.action {
+                delay(420)
+                vm.repository.completeTask(task.id)
+                tickingIds.remove(task.id)
+            }
+        }
+    }
     LaunchedEffect(requestedTaskId, requestId) {
         if (requestedTaskId != null && handledRequest != requestId) {
             handledRequest = requestId
@@ -543,6 +617,12 @@ fun TasksScreen(vm: KinViewModel, openFocus: () -> Unit, requestedTaskId: Long? 
             (task.title.contains(query, true) || task.category.contains(query, true))
     }
     val shown = if (tab == 0 && !showAll && query.isEmpty()) filtered.take(3) else filtered
+    val completedInTab = if (tab == 2) emptyList() else tasks.filter { task ->
+        task.completed && (if (tab == 0) task.today() else !task.today()) &&
+            (task.title.contains(query, true) || task.category.contains(query, true))
+    }
+    val completedList = if (tab == 2) filtered.filter { it.completed } else emptyList()
+    val skippedList = if (tab == 2) filtered.filter { it.skipped } else emptyList()
     val bgColor = MaterialTheme.colorScheme.background
 
     Box(Modifier.fillMaxSize()) {
@@ -571,7 +651,7 @@ fun TasksScreen(vm: KinViewModel, openFocus: () -> Unit, requestedTaskId: Long? 
             )
         }
         LazyColumn(
-            Modifier.fillMaxSize(),
+            Modifier.fillMaxSize().testTag("tasks_screen"),
             contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 18.dp, bottom = 148.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -624,13 +704,18 @@ fun TasksScreen(vm: KinViewModel, openFocus: () -> Unit, requestedTaskId: Long? 
                             size = 26.dp
                         )
                         Text(
-                            if (tab == 2) "Your completed adventures live here." else "Room for something small",
+                            when {
+                                tab == 2 -> "Your completed adventures live here."
+                                completedInTab.isNotEmpty() -> "All caught up!"
+                                else -> "Room for something small"
+                            },
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.Bold,
                             textAlign = TextAlign.Center
                         )
                         Text(
-                            "Add an adventure when you're ready.",
+                            if (tab != 2 && completedInTab.isNotEmpty()) "Your completed tasks are stored below."
+                            else "Add an adventure when you're ready.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -664,35 +749,122 @@ fun TasksScreen(vm: KinViewModel, openFocus: () -> Unit, requestedTaskId: Long? 
                     }
                 }
             }
-            items(shown, key = { it.id }) { task ->
-                SoftCard {
-                    TaskRow(
-                        task,
-                        { vm.action { vm.repository.completeTask(task.id) } },
-                        { editing = task; showEditor = true },
-                        {
-                            if (vm.focus.value == null) vm.action {
-                                vm.repository.startFocus(task.minutes, task)
-                                BreakTimerService.start(vm.app)
-                            }
-                            openFocus()
+            if (tab == 2) {
+                if (completedList.isNotEmpty()) {
+                    item(key = "completed_header") {
+                        CompletedSectionHeader(
+                            title = "Completed tasks",
+                            count = completedList.size,
+                            showCheck = true,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
+                    items(completedList, key = { "done_${it.id}" }) { task ->
+                        SoftCard {
+                            TaskRow(
+                                task,
+                                {},
+                                { editing = task; showEditor = true },
+                                {},
+                                reducedMotion = reducedMotion
+                            )
+                            if (task.description.isNotBlank()) Text(task.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TaskSteps(vm, task, steps.filter { it.taskId == task.id })
                         }
-                    )
-                    if (task.description.isNotBlank()) Text(task.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    TaskSteps(vm, task, steps.filter { it.taskId == task.id })
-                    if (!task.resolved) TextButton(onClick = { optionsId = task.id }) { Text("Options for ${task.title}") }
-                    if (task.snoozeCount >= 3 && !task.resolved) Text("Starting can be hard. Want to make this smaller?", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                    }
                 }
-            }
-            if (tab == 0 && filtered.size > 3 && query.isEmpty()) item {
-                TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Focus on three" else "Show all ${filtered.size} adventures") }
-            }
-            if (shown.isNotEmpty()) item {
-                ForestPrimaryButton(
-                    label = "Feeling stuck? Break it down",
-                    onClick = { helpTaskId = null; help = true },
-                    trailingChevron = true
-                )
+                if (skippedList.isNotEmpty()) {
+                    item(key = "skipped_header") {
+                        CompletedSectionHeader(
+                            title = "Skipped",
+                            count = skippedList.size,
+                            showCheck = false,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                    }
+                    items(skippedList, key = { "skip_${it.id}" }) { task ->
+                        SoftCard {
+                            TaskRow(
+                                task,
+                                {},
+                                { editing = task; showEditor = true },
+                                {},
+                                reducedMotion = reducedMotion
+                            )
+                            if (task.description.isNotBlank()) Text(task.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            TaskSteps(vm, task, steps.filter { it.taskId == task.id })
+                        }
+                    }
+                }
+            } else {
+                items(shown, key = { it.id }) { task ->
+                    SoftCard {
+                        TaskRow(
+                            task,
+                            { completeWithTick(task) },
+                            { editing = task; showEditor = true },
+                            {
+                                if (vm.focus.value == null) vm.action {
+                                    vm.repository.startFocus(task.minutes, task)
+                                    BreakTimerService.start(vm.app)
+                                }
+                                openFocus()
+                            },
+                            tickedOverride = tickingIds[task.id] == true,
+                            reducedMotion = reducedMotion
+                        )
+                        if (task.description.isNotBlank()) Text(task.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TaskSteps(vm, task, steps.filter { it.taskId == task.id })
+                        if (!task.resolved) TextButton(onClick = { optionsId = task.id }) { Text("Options for ${task.title}") }
+                        if (task.snoozeCount >= 3 && !task.resolved) Text("Starting can be hard. Want to make this smaller?", color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                if (tab == 0 && filtered.size > 3 && query.isEmpty()) item {
+                    TextButton(onClick = { showAll = !showAll }) { Text(if (showAll) "Focus on three" else "Show all ${filtered.size} adventures") }
+                }
+                if (shown.isNotEmpty()) item {
+                    ForestPrimaryButton(
+                        label = "Feeling stuck? Break it down",
+                        onClick = { helpTaskId = null; help = true },
+                        trailingChevron = true
+                    )
+                }
+                if (completedInTab.isNotEmpty()) {
+                    item(key = "inline_completed_section") {
+                        SoftCard {
+                            CompletedSectionHeader(
+                                title = "Completed tasks",
+                                count = completedInTab.size,
+                                showCheck = true,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable { showInlineCompleted = !showInlineCompleted }
+                                    .padding(vertical = 2.dp),
+                                trailing = {
+                                    Icon(
+                                        if (showInlineCompleted) Icons.Outlined.ExpandLess else Icons.Outlined.ExpandMore,
+                                        contentDescription = if (showInlineCompleted) "Collapse completed tasks" else "Expand completed tasks",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            )
+                            if (showInlineCompleted) {
+                                completedInTab.forEachIndexed { index, task ->
+                                    if (index > 0) HorizontalDivider(color = palette.cardBorder.copy(alpha = 0.55f))
+                                    TaskRow(
+                                        task,
+                                        {},
+                                        { editing = task; showEditor = true },
+                                        {},
+                                        compact = true,
+                                        reducedMotion = reducedMotion
+                                    )
+                                }
+                                TextButton(onClick = { tab = 2 }) { Text("View all in Completed") }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -740,6 +912,48 @@ fun TasksScreen(vm: KinViewModel, openFocus: () -> Unit, requestedTaskId: Long? 
         )
     }
     if (help) CantStartDialog(vm, { help = false }, openFocus, helpTaskId)
+}
+
+@Composable
+private fun CompletedSectionHeader(
+    title: String,
+    count: Int,
+    showCheck: Boolean,
+    modifier: Modifier = Modifier,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    val palette = KinPalette.current
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        if (showCheck) {
+            Box(
+                modifier = Modifier
+                    .size(22.dp)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(palette.forestStart, palette.forestEnd)), CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(13.dp))
+            }
+        }
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Surface(
+            shape = RoundedCornerShape(999.dp),
+            color = if (showCheck) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+        ) {
+            Text(
+                count.toString(),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (showCheck) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        trailing?.invoke()
+    }
 }
 
 @Composable

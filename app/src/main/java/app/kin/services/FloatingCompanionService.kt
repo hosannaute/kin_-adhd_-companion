@@ -169,7 +169,7 @@ class FloatingCompanionService : Service(), LifecycleOwner, SavedStateRegistryOw
         })
         if (!plannedBreak && options.monitorUsage && granted && options.selectedApps.isNotEmpty()) {
             if (SystemClock.elapsedRealtime() < nextUsagePoll) return
-            nextUsagePoll = SystemClock.elapsedRealtime() + 15_000L
+            nextUsagePoll = SystemClock.elapsedRealtime() + 14_000L
             try {
                 val triggeredPkg = poller.poll(options.selectedApps)
                 if (triggeredPkg != null) {
