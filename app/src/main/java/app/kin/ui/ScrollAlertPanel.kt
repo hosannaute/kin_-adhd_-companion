@@ -24,7 +24,8 @@ enum class ScrollAlertKind {
     IDLE,
     FOCUS_ACTIVE,
     FOCUS_PAUSED,
-    BREAK_PAUSED
+    BREAK_PAUSED,
+    BREAK_DUE
 }
 
 private enum class FocusGuardSubStep {
@@ -49,6 +50,8 @@ fun ScrollAlertPanel(
     focusCatchCount: Int = 0,
     canTakeFocusBreak: Boolean = false,
     canSnoozeIdle: Boolean = true,
+    canAllowFocusWorkApp: Boolean = false,
+    errorMessage: String? = null,
     onSetFocus: () -> Unit,
     onGoals: () -> Unit,
     onSnooze: () -> Unit,
@@ -70,6 +73,7 @@ fun ScrollAlertPanel(
             FocusGuardSubStep.CONFIRM_WORK_APP -> SanctuaryWindowTone.AMBER
             FocusGuardSubStep.MAIN -> SanctuaryWindowTone.TERRACOTTA
         }
+        ScrollAlertKind.BREAK_DUE -> SanctuaryWindowTone.FOREST
         ScrollAlertKind.BREAK_PAUSED, ScrollAlertKind.IDLE -> SanctuaryWindowTone.AMBER
     }
     val badgeText = when {
@@ -85,6 +89,7 @@ fun ScrollAlertPanel(
             FocusGuardSubStep.MAIN -> "FOCUS PAUSED · SCROLL GUARD"
         }
         alertKind == ScrollAlertKind.BREAK_PAUSED -> "BREAK PAUSED · SCROLL GUARD"
+        alertKind == ScrollAlertKind.BREAK_DUE -> "BREAK COMPLETE"
         else -> "SCROLL INTERRUPTED"
     }
     val headline = when {
@@ -94,6 +99,7 @@ fun ScrollAlertPanel(
             FocusGuardSubStep.CONFIRM_WORK_APP -> if (appLabel.isNotBlank()) "Using $appLabel for focus?" else "Using this app for focus?"
         }
         alertKind == ScrollAlertKind.BREAK_PAUSED -> "Your break timer is paused"
+        alertKind == ScrollAlertKind.BREAK_DUE -> "Your break is over"
         confirmSnooze -> "Are you sure?"
         minutes > 0 -> "You've been scrolling for more than $minutes min"
         else -> "You've been scrolling for ${seconds}s"
@@ -119,6 +125,15 @@ fun ScrollAlertPanel(
             mood = mood,
             companionSize = if (confirmSnooze || focusSubStep != FocusGuardSubStep.MAIN) 56.dp else 64.dp
         ) {
+            if (!errorMessage.isNullOrBlank()) {
+                Text(
+                    errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             when (alertKind) {
                 ScrollAlertKind.FOCUS_ACTIVE, ScrollAlertKind.FOCUS_PAUSED -> when (focusSubStep) {
                     FocusGuardSubStep.MAIN -> {
@@ -178,7 +193,7 @@ fun ScrollAlertPanel(
                                 onClick = onClosePreview,
                                 height = 44.dp
                             )
-                        } else if (appLabel.isNotBlank()) {
+                        } else if (canAllowFocusWorkApp && appLabel.isNotBlank()) {
                             TextButton(
                                 onClick = { focusSubStep = FocusGuardSubStep.CONFIRM_WORK_APP },
                                 modifier = Modifier.align(Alignment.CenterHorizontally)
@@ -289,6 +304,8 @@ fun ScrollAlertPanel(
                         )
                     }
                 }
+
+                ScrollAlertKind.BREAK_DUE -> Unit
 
                 ScrollAlertKind.IDLE -> {
                     if (confirmSnooze) {

@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -15,7 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -116,6 +117,7 @@ private fun StepNumberBadge(number: Int) {
 
 @Composable
 fun PermissionSetupScreen(vm: KinViewModel, onBack: (() -> Unit)? = null, onDone: () -> Unit) {
+    BackHandler(enabled = onBack != null) { onBack?.invoke() }
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val activeBreak by vm.activeBreak.collectAsStateWithLifecycle()
@@ -250,7 +252,7 @@ fun PermissionSetupScreen(vm: KinViewModel, onBack: (() -> Unit)? = null, onDone
         if (overlay) {
             SandSecondaryButton(
                 label = "Test window over other apps",
-                leadingIcon = Icons.Outlined.OpenInNew,
+                leadingIcon = Icons.AutoMirrored.Outlined.OpenInNew,
                 enabled = activeBreak == null && activeFocus == null,
                 onClick = {
                     if (OverlayPreviewService.start(context)) open(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))

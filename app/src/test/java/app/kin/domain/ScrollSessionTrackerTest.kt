@@ -151,6 +151,19 @@ class ScrollSessionTrackerTest {
         assertEquals(0, tracker.snoozesUsed)
     }
 
+    @Test fun resetClearsActiveStreakWithoutResettingSnoozeCount() {
+        val tracker = ScrollSessionTracker(thresholdMillis = 60_000L, minScrollEvents = 2, maxIdleSnoozes = 2)
+        tracker.snooze(10_000L, 5)
+        assertEquals(1, tracker.snoozesUsed)
+        tracker.reset(20_000L)
+        assertEquals(1, tracker.snoozesUsed)
+        assertNull(tracker.onScroll("com.instagram.android", 30_000L, true, emptySet(), ignoredScroll))
+        assertNull(tracker.onScroll("com.instagram.android", 95_000L, true, emptySet(), ignoredScroll))
+        tracker.resetAll(100_000L)
+        assertEquals(0, tracker.snoozesUsed)
+        assertTrue(tracker.canSnooze())
+    }
+
     @Test fun focusGuardTriggersAfterTwelveSecondsAndThreeScrollEvents() {
         val guard = FocusScrollGuardTracker()
         guard.bindSession(1L, 0L)

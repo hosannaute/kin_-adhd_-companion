@@ -64,7 +64,7 @@ fun HomeScreen(
     openSettings: () -> Unit,
     openCompanion: () -> Unit = {}
 ) {
-    var permissionSetup by remember { mutableStateOf(false) }
+    var permissionSetup by rememberSaveable { mutableStateOf(false) }
     if (permissionSetup) { PermissionSetupScreen(vm, onBack = { permissionSetup = false }) { permissionSetup = false }; return }
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -159,6 +159,17 @@ fun HomeScreen(
                 }
             }
         }
+        finished?.let { value ->
+            item {
+                FocusCompletionCard(
+                    session = value,
+                    onStop = { vm.dismissFinished(value.id) },
+                    onBreak = { vm.requestCompletedBreak(value.id); openFocus() },
+                    stage = stage,
+                    reducedMotion = pref.reducedMotion
+                )
+            }
+        }
         item {
             val heroShape = RoundedCornerShape(26.dp)
             Surface(
@@ -239,17 +250,6 @@ fun HomeScreen(
                         }
                     }
                 }
-            }
-        }
-        finished?.let { value ->
-            item {
-                FocusCompletionCard(
-                    session = value,
-                    onStop = { vm.dismissFinished(value.id) },
-                    onBreak = { vm.requestCompletedBreak(value.id); openFocus() },
-                    stage = stage,
-                    reducedMotion = pref.reducedMotion
-                )
             }
         }
         item {

@@ -311,7 +311,7 @@ fun ActiveBreakScreen(vm: KinViewModel, value: BreakSession, onStart: () -> Unit
             var confirmSnooze by remember { mutableStateOf(false) }
             var confirmStop by remember { mutableStateOf(false) }
             when (value.phase) {
-                "RUNNING" -> SandSecondaryButton(label = "Pause break", onClick = { vm.action { vm.app.breaks.pause(value.id, value.revision) } }, height = 46.dp)
+                "RUNNING" -> if (!isFocusBreak) SandSecondaryButton(label = "Pause break", onClick = { vm.action { vm.app.breaks.pause(value.id, value.revision) } }, height = 46.dp)
                 "PAUSED" -> SandSecondaryButton(label = "Resume break", onClick = { vm.action { vm.app.breaks.resume(value.id, value.revision) } }, height = 46.dp)
                 "DUE" -> if (!isFocusBreak && AlertPolicy.canSnooze(value.snoozeCount, options.snoozeLimit)) {
                     SanctuaryOutlinedButton(label = "Snooze ${options.snoozeMinutes} min", onClick = { confirmSnooze = true }, height = 46.dp)
@@ -319,7 +319,7 @@ fun ActiveBreakScreen(vm: KinViewModel, value: BreakSession, onStart: () -> Unit
             }
             if (isFocusBreak) {
                 Text(
-                    "Mid-focus breaks are capped at ${BreakPolicy.MAX_FOCUS_BREAK_MINUTES} min and can't be snoozed.",
+                    "Mid-focus breaks are capped at ${BreakPolicy.MAX_FOCUS_BREAK_MINUTES} min and can't be paused or snoozed.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

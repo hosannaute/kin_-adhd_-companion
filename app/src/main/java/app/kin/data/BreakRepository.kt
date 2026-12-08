@@ -127,7 +127,9 @@ class BreakRepository(private val context: Context, private val db: KinDatabase,
 
     suspend fun pause(id: Long, revision: Int): Boolean {
         refresh(id)
-        return mutate(id, revision, setOf("RUNNING")) { old -> old.copy(phase = "PAUSED", remainingMillis = remaining(old)) }
+        return mutate(id, revision, setOf("RUNNING"), allowed = { it.focusSessionId == null }) { old ->
+            old.copy(phase = "PAUSED", remainingMillis = remaining(old))
+        }
     }
     suspend fun resume(id: Long, revision: Int): Boolean = mutate(id, revision, setOf("PAUSED")) { old ->
         old.copy(phase = "RUNNING", startedElapsed = elapsed(), bootCount = boot, dueAtWall = wall() + old.remainingMillis)

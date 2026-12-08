@@ -43,12 +43,14 @@ import app.kin.data.BreakSession
 import app.kin.data.CompanionModeOptions
 import app.kin.data.FocusSession
 import app.kin.data.UserPreferences
+import app.kin.data.isFocusBreak
 import app.kin.domain.AlertPolicy
 import app.kin.domain.BreakPolicy
 import app.kin.domain.Evolution
 import app.kin.domain.FocusScrollGuardTracker
 import app.kin.domain.ScrollAlert
 import app.kin.domain.ScrollSessionTracker
+import app.kin.ui.BreakPromptPanel
 import app.kin.ui.KinTheme
 import app.kin.ui.ScrollAlertKind
 import app.kin.ui.ScrollAlertPanel
@@ -93,12 +95,18 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
     private var activeFocusSession by mutableStateOf<FocusSession?>(null)
     private var activeBreakSession by mutableStateOf<BreakSession?>(null)
     private var activeFocusBreakCount by mutableIntStateOf(0)
+    private var pausedFocusRemForBreak by mutableStateOf<Long?>(null)
+    private var activeErrorMessage by mutableStateOf<String?>(null)
 
     private var activeAlert by mutableStateOf<ScrollAlert?>(null)
     private var activeAlertKind by mutableStateOf(ScrollAlertKind.IDLE)
     private var activeAppLabel by mutableStateOf("")
     private var root: FrameLayout? = null
     private var attached = false
+
+    private fun timerModalHandlesDue(): Boolean =
+        BreakPromptVisibility.modalVisible.value ||
+            (Settings.canDrawOverlays(this) && BreakTimerService.status.value.running)
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -137,6 +145,13 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
             app.database.dao().companion().collect { stage = Evolution.at(it?.xp ?: 0) }
         }
         scope.launch {
+            BreakPromptVisibility.modalVisible.collect { modal ->
+                if (modal && activeAlert?.packageName !in listOf("preview", "preview_focus")) {
+                    dismissOverlay()
+                }
+            }
+        }
+        scope.launch {
             combine(app.database.dao().activeFocus(), app.database.dao().activeBreak()) { focus, rest ->
                 focus?.takeIf { !it.ended } to rest?.takeIf { it.phase in listOf("RUNNING", "PAUSED", "DUE") }
             }.collect { (focus, rest) ->
@@ -144,19 +159,37 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                 activeFocusSession = focus
                 activeBreakSession = rest
                 focusGuard.bindSession(focus?.id, now)
+                pausedBreakGuard.bindSession(rest?.id, now)
+                pausedFocusRemForBreak = rest?.focusSessionId?.let { app.database.dao().session(it)?.remainingMillis }
                 activeFocusBreakCount = if (focus != null) app.database.dao().focusBreakCount(focus.id) else 0
 
                 when {
-                    rest?.phase in listOf("RUNNING", "DUE") -> {
-                        tracker.reset(now)
+                    rest?.phase == "RUNNING" -> {
+                        tracker.resetAll(now)
                         focusGuard.reset(now)
                         pausedBreakGuard.reset(now)
                         if (activeAlert?.packageName !in listOf("preview", "preview_focus")) {
                             dismissOverlay()
                         }
                     }
+                    rest?.phase == "DUE" -> {
+                        tracker.resetAll(now)
+                        focusGuard.reset(now)
+                        pausedBreakGuard.reset(now)
+                        val inKinWithoutPip = KinVisibility.resumed.value && !PipVisibility.visible.value
+                        if (timerModalHandlesDue() || inKinWithoutPip) {
+                            if (activeAlert?.packageName !in listOf("preview", "preview_focus")) {
+                                dismissOverlay()
+                            }
+                        } else if (!attached && options.scrollDetectionEnabled && !isScreenLocked()) {
+                            showAlert(
+                                ScrollAlert(packageName, (rest.durationMillis / 60_000L).toInt().coerceAtLeast(1), 1),
+                                ScrollAlertKind.BREAK_DUE
+                            )
+                        }
+                    }
                     rest?.phase == "PAUSED" -> {
-                        tracker.reset(now)
+                        tracker.resetAll(now)
                         focusGuard.reset(now)
                         if (activeAlertKind != ScrollAlertKind.BREAK_PAUSED &&
                             activeAlert?.packageName !in listOf("preview", "preview_focus")
@@ -165,7 +198,7 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                         }
                     }
                     focus != null -> {
-                        tracker.reset(now)
+                        tracker.resetAll(now)
                         pausedBreakGuard.reset(now)
                         if (activeAlertKind !in listOf(ScrollAlertKind.FOCUS_ACTIVE, ScrollAlertKind.FOCUS_PAUSED) &&
                             activeAlert?.packageName !in listOf("preview", "preview_focus")
@@ -191,7 +224,7 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
             KinVisibility.resumed.collect { resumed ->
                 if (resumed && !wasResumed) {
                     val now = SystemClock.elapsedRealtime()
-                    tracker.resetAll(now)
+                    tracker.reset(now)
                     focusGuard.reset(now)
                     pausedBreakGuard.reset(now)
                     if (activeAlert?.packageName !in listOf("preview", "preview_focus")) {
@@ -219,13 +252,22 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
 
         val rest = activeBreakSession
         val focus = activeFocusSession
-        if (rest?.phase in listOf("RUNNING", "DUE")) return
+        if (rest?.phase == "RUNNING") return
 
         val inKinWithoutPip = KinVisibility.resumed.value && !PipVisibility.visible.value
         val pkg = ev.packageName?.toString()?.takeIf { it.isNotBlank() } ?: return
         val now = SystemClock.elapsedRealtime()
 
         when {
+            rest?.phase == "DUE" -> {
+                if (inKinWithoutPip || timerModalHandlesDue()) return
+                if (ev.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && pkg !in ignoredScrollPackages) {
+                    showAlert(
+                        ScrollAlert(pkg, (rest.durationMillis / 60_000L).toInt().coerceAtLeast(1), 1),
+                        ScrollAlertKind.BREAK_DUE
+                    )
+                }
+            }
             rest?.phase == "PAUSED" -> {
                 if (inKinWithoutPip) return
                 if (ev.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
@@ -240,7 +282,8 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                 if (ev.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                     focusGuard.onWindowChanged(pkg, now, sessionEndingPackages, passthroughPackages)
                 } else if (ev.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-                    val alert = focusGuard.onScroll(pkg, now, ignoredScrollPackages)
+                    val preApproved = options.scrollExcludedApps - options.selectedApps
+                    val alert = focusGuard.onScroll(pkg, now, ignoredScrollPackages + preApproved)
                     if (alert != null) {
                         val kind = if (focus.running) ScrollAlertKind.FOCUS_ACTIVE else ScrollAlertKind.FOCUS_PAUSED
                         showAlert(alert, kind)
@@ -289,11 +332,26 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
         }
         val rest = activeBreakSession
         val focus = activeFocusSession
-        if (rest?.phase in listOf("RUNNING", "DUE")) {
+        if (rest?.phase == "RUNNING") {
+            if (app.breaks.remaining(rest) == 0L) {
+                scope.launch {
+                    app.breaks.refresh(rest.id)?.takeIf { it.phase == "DUE" }?.let { BreakNotifications.due(app, it) }
+                }
+            }
             updateStatus()
             return
         }
         val inKinWithoutPip = KinVisibility.resumed.value && !PipVisibility.visible.value
+        if (rest?.phase == "DUE") {
+            if (!inKinWithoutPip && !timerModalHandlesDue()) {
+                showAlert(
+                    ScrollAlert(packageName, (rest.durationMillis / 60_000L).toInt().coerceAtLeast(1), 1),
+                    ScrollAlertKind.BREAK_DUE
+                )
+            }
+            updateStatus()
+            return
+        }
         when {
             rest?.phase == "PAUSED" -> {
                 if (!inKinWithoutPip) {
@@ -389,12 +447,13 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
 
     private fun showAlert(alert: ScrollAlert, kind: ScrollAlertKind, previewLabel: String? = null) {
         val isPreview = alert.packageName in listOf("preview", "preview_focus")
-        if (!isPreview && BreakPromptVisibility.modalVisible.value) {
+        if (!isPreview && (BreakPromptVisibility.modalVisible.value || (kind == ScrollAlertKind.BREAK_DUE && timerModalHandlesDue()))) {
             tracker.clearPending()
             focusGuard.clearPending()
             pausedBreakGuard.clearPending()
             return
         }
+        activeErrorMessage = null
         activeAlert = alert
         activeAlertKind = kind
         activeAppLabel = previewLabel ?: resolveAppLabel(alert.packageName)
@@ -443,97 +502,166 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Box(Modifier.widthIn(max = 344.dp)) {
-                                        val canExclude = kind == ScrollAlertKind.IDLE && options.scrollAllApps && !isPreview
-                                        val focusTaskTitle = focusSession?.taskTitle ?: breakSession?.taskTitle ?: "your focus task"
-                                        val focusRemMillis = focusSession?.let { app.repository.remaining(it) } ?: (20 * 60_000L)
-                                        val catchCount = if (kind == ScrollAlertKind.BREAK_PAUSED) pausedBreakGuard.catchCount else focusGuard.catchCount
-                                        val canTakeBreak = (focusSession != null || isPreview) &&
-                                            activeFocusBreakCount < BreakPolicy.MAX_FOCUS_BREAKS_PER_SESSION
-                                        ScrollAlertPanel(
-                                            companionName = prefs.name,
-                                            appLabel = activeAppLabel,
-                                            minutes = alert.elapsedMinutes,
-                                            seconds = alert.elapsedSeconds,
-                                            stage = stage,
-                                            reducedMotion = prefs.reducedMotion,
-                                            isPreview = isPreview,
-                                            maxHeight = maxHeight,
-                                            alertKind = kind,
-                                            focusTaskTitle = focusTaskTitle,
-                                            focusRemainingMillis = focusRemMillis,
-                                            focusCatchCount = catchCount,
-                                            canTakeFocusBreak = canTakeBreak,
-                                            canSnoozeIdle = tracker.canSnooze(),
-                                            onSetFocus = {
-                                                if (!isPreview) tracker.reset(SystemClock.elapsedRealtime())
-                                                dismissOverlay()
-                                                openKin("focus", openFocusSetup = true)
-                                            },
-                                            onGoals = {
-                                                if (!isPreview) tracker.reset(SystemClock.elapsedRealtime())
-                                                dismissOverlay()
-                                                openKin("tasks")
-                                            },
-                                            onSnooze = {
-                                                if (!isPreview) tracker.snooze(SystemClock.elapsedRealtime(), 5)
-                                                dismissOverlay()
-                                            },
-                                            onClosePreview = {
-                                                dismissOverlay()
-                                            },
-                                            onExcludeApp = if (canExclude) {
-                                                {
-                                                    val pkg = alert.packageName
-                                                    tracker.reset(SystemClock.elapsedRealtime())
-                                                    dismissOverlay()
-                                                    scope.launch { app.companionMode.excludeScrollApp(pkg, true) }
-                                                }
-                                            } else null,
-                                            onReturnToFocus = {
-                                                if (!isPreview) {
-                                                    focusGuard.cooldownAfterAction(SystemClock.elapsedRealtime())
-                                                    focusSession?.let { s ->
-                                                        if (!s.running) scope.launch { app.repository.resumeFocus(s.id) }
-                                                    }
-                                                }
-                                                dismissOverlay()
-                                                openKin("focus")
-                                            },
-                                            onTakeFocusBreak = { mins ->
-                                                if (!isPreview) {
-                                                    val session = focusSession
-                                                    if (session != null) {
-                                                        focusGuard.reset(SystemClock.elapsedRealtime())
+                                        if (kind == ScrollAlertKind.BREAK_DUE) {
+                                            if (breakSession != null) {
+                                                BreakPromptPanel(
+                                                    value = breakSession,
+                                                    pref = prefs,
+                                                    stage = stage,
+                                                    maxHeight = maxHeight,
+                                                    pausedFocusRemainingMillis = pausedFocusRemForBreak,
+                                                    onStart = {
+                                                        if (breakSession.isFocusBreak()) {
+                                                            scope.launch {
+                                                                if (app.breaks.resumeFocusFromBreak(breakSession.id, breakSession.revision)) {
+                                                                    BreakTimerService.start(app)
+                                                                }
+                                                                dismissOverlay()
+                                                                openKin("focus")
+                                                            }
+                                                        } else {
+                                                            dismissOverlay()
+                                                            val open = BreakNotifications.intent(this@ScrollDetectorService, breakSession, true)
+                                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                                            if (runCatching { startActivity(open) }.isFailure) openKin("focus")
+                                                        }
+                                                    },
+                                                    onSnooze = {
                                                         scope.launch {
+                                                            if (app.breaks.snooze(breakSession.id, breakSession.revision)) {
+                                                                app.database.dao().breakSession(breakSession.id)?.let { BreakNotifications.snoozed(app, it) }
+                                                                BreakTimerService.start(app)
+                                                            }
+                                                            dismissOverlay()
+                                                        }
+                                                    },
+                                                    onStop = {
+                                                        scope.launch {
+                                                            app.breaks.stop(breakSession.id, breakSession.revision, penalizeXp = true)
+                                                            dismissOverlay()
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        } else {
+                                            val canExclude = kind == ScrollAlertKind.IDLE && options.scrollAllApps && !isPreview
+                                            val focusTaskTitle = focusSession?.taskTitle ?: breakSession?.taskTitle ?: "your focus task"
+                                            val focusRemMillis by produceState(
+                                                initialValue = focusSession?.let { app.repository.remaining(it) } ?: (20 * 60_000L),
+                                                key1 = focusSession
+                                            ) {
+                                                while (true) {
+                                                    value = focusSession?.let { app.repository.remaining(it) } ?: (20 * 60_000L)
+                                                    if (focusSession?.running != true) break
+                                                    delay(1_000L)
+                                                }
+                                            }
+                                            val catchCount = if (kind == ScrollAlertKind.BREAK_PAUSED) pausedBreakGuard.catchCount else focusGuard.catchCount
+                                            val canTakeBreak = (focusSession != null || isPreview) &&
+                                                activeFocusBreakCount < BreakPolicy.MAX_FOCUS_BREAKS_PER_SESSION
+                                            ScrollAlertPanel(
+                                                companionName = prefs.name,
+                                                appLabel = activeAppLabel,
+                                                minutes = alert.elapsedMinutes,
+                                                seconds = alert.elapsedSeconds,
+                                                stage = stage,
+                                                reducedMotion = prefs.reducedMotion,
+                                                isPreview = isPreview,
+                                                maxHeight = maxHeight,
+                                                alertKind = kind,
+                                                focusTaskTitle = focusTaskTitle,
+                                                focusRemainingMillis = focusRemMillis,
+                                                focusCatchCount = catchCount,
+                                                canTakeFocusBreak = canTakeBreak,
+                                                canSnoozeIdle = tracker.canSnooze(),
+                                                canAllowFocusWorkApp = false,
+                                                errorMessage = activeErrorMessage,
+                                                onSetFocus = {
+                                                    if (!isPreview) tracker.reset(SystemClock.elapsedRealtime())
+                                                    dismissOverlay()
+                                                    openKin("focus", openFocusSetup = true)
+                                                },
+                                                onGoals = {
+                                                    if (!isPreview) tracker.reset(SystemClock.elapsedRealtime())
+                                                    dismissOverlay()
+                                                    openKin("tasks")
+                                                },
+                                                onSnooze = {
+                                                    if (!isPreview) tracker.snooze(SystemClock.elapsedRealtime(), 5)
+                                                    dismissOverlay()
+                                                },
+                                                onClosePreview = {
+                                                    dismissOverlay()
+                                                },
+                                                onExcludeApp = if (canExclude) {
+                                                    {
+                                                        val pkg = alert.packageName
+                                                        tracker.reset(SystemClock.elapsedRealtime())
+                                                        dismissOverlay()
+                                                        scope.launch { app.companionMode.excludeScrollApp(pkg, true) }
+                                                    }
+                                                } else null,
+                                                onReturnToFocus = {
+                                                    if (!isPreview) {
+                                                        val now = SystemClock.elapsedRealtime()
+                                                        if (kind == ScrollAlertKind.BREAK_PAUSED) {
+                                                            pausedBreakGuard.cooldownAfterAction(now)
+                                                        } else {
+                                                            focusGuard.cooldownAfterAction(now)
+                                                            focusSession?.let { s ->
+                                                                if (!s.running) scope.launch { app.repository.resumeFocus(s.id) }
+                                                            }
+                                                        }
+                                                    }
+                                                    dismissOverlay()
+                                                    openKin("focus")
+                                                },
+                                                onTakeFocusBreak = { mins ->
+                                                    if (isPreview) {
+                                                        dismissOverlay()
+                                                    } else {
+                                                        scope.launch {
+                                                            val session = focusSession
+                                                            if (session == null) {
+                                                                activeFocusBreakCount = BreakPolicy.MAX_FOCUS_BREAKS_PER_SESSION
+                                                                activeErrorMessage = "Focus session ended. Return to KIN to start a new timer."
+                                                                return@launch
+                                                            }
                                                             runCatching {
                                                                 app.breaks.beginFocusBreak(session.id, mins)
+                                                                BreakTimerService.start(app)
+                                                            }.onSuccess {
+                                                                focusGuard.reset(SystemClock.elapsedRealtime())
+                                                                activeFocusBreakCount = app.database.dao().focusBreakCount(session.id)
+                                                                dismissOverlay()
+                                                            }.onFailure { err ->
+                                                                activeFocusBreakCount = app.database.dao().focusBreakCount(session.id)
+                                                                activeErrorMessage = err.message ?: "Could not start break. Return to Focus instead."
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                onAllowFocusWorkApp = {
+                                                    if (!isPreview) {
+                                                        focusGuard.allowAppForSession(alert.packageName, SystemClock.elapsedRealtime())
+                                                    }
+                                                    dismissOverlay()
+                                                },
+                                                onResumePausedBreak = {
+                                                    if (!isPreview) {
+                                                        val rest = breakSession
+                                                        if (rest != null) {
+                                                            pausedBreakGuard.reset(SystemClock.elapsedRealtime())
+                                                            scope.launch {
+                                                                app.breaks.resume(rest.id, rest.revision)
                                                                 BreakTimerService.start(app)
                                                             }
                                                         }
                                                     }
+                                                    dismissOverlay()
                                                 }
-                                                dismissOverlay()
-                                            },
-                                            onAllowFocusWorkApp = {
-                                                if (!isPreview) {
-                                                    focusGuard.allowAppForSession(alert.packageName, SystemClock.elapsedRealtime())
-                                                }
-                                                dismissOverlay()
-                                            },
-                                            onResumePausedBreak = {
-                                                if (!isPreview) {
-                                                    val rest = breakSession
-                                                    if (rest != null) {
-                                                        pausedBreakGuard.reset(SystemClock.elapsedRealtime())
-                                                        scope.launch {
-                                                            app.breaks.resume(rest.id, rest.revision)
-                                                            BreakTimerService.start(app)
-                                                        }
-                                                    }
-                                                }
-                                                dismissOverlay()
-                                            }
-                                        )
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -568,22 +696,28 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
             when (activeAlertKind) {
                 ScrollAlertKind.IDLE -> tracker.fallbackCooldown(now)
                 ScrollAlertKind.BREAK_PAUSED -> pausedBreakGuard.cooldownAfterAction(now)
+                ScrollAlertKind.BREAK_DUE -> Unit
                 else -> focusGuard.cooldownAfterAction(now)
             }
             activeAlert = null
             alert?.let {
-                val title = if (activeAlertKind == ScrollAlertKind.IDLE)
-                    "You've been scrolling for more than ${it.elapsedMinutes} min"
-                    else "You're scrolling instead of focusing"
-                val body = if (activeAlertKind == ScrollAlertKind.IDLE)
-                    "Tap to set a focus timer in KIN."
-                    else "Return to KIN focus mode or start a max 10-minute scrolling break."
+                val title = when (activeAlertKind) {
+                    ScrollAlertKind.IDLE -> "You've been scrolling for more than ${it.elapsedMinutes} min"
+                    ScrollAlertKind.BREAK_DUE -> "Your break is over"
+                    else -> "You're scrolling instead of focusing"
+                }
+                val body = when (activeAlertKind) {
+                    ScrollAlertKind.IDLE -> "Tap to set a focus timer in KIN."
+                    ScrollAlertKind.BREAK_DUE -> "Return to your task or focus session in KIN."
+                    else -> "Return to KIN focus mode or start a max 10-minute scrolling break."
+                }
                 Notifications.show(this, 22099, title, body, "focus")
             }
         }
     }
 
     private fun dismissOverlay() {
+        activeErrorMessage = null
         activeAlert = null
         tracker.clearPending()
         focusGuard.clearPending()
@@ -615,7 +749,7 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
     private fun updateStatus() {
         val rest = activeBreakSession
         val focus = activeFocusSession
-        val active = options.scrollDetectionEnabled && rest?.phase !in listOf("RUNNING", "DUE")
+        val active = options.scrollDetectionEnabled && rest?.phase != "RUNNING"
         status.value = ScrollDetectorStatus(
             connected = true,
             monitoring = active,
@@ -623,7 +757,8 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
             message = when {
                 attached -> "Scroll interruption window is showing"
                 !options.scrollDetectionEnabled -> "Accessibility connected · scroll alerts paused"
-                rest?.phase in listOf("RUNNING", "DUE") -> "Timed scrolling break active · break timer in charge"
+                rest?.phase == "RUNNING" -> "Timed scrolling break active · break timer in charge"
+                rest?.phase == "DUE" -> if (timerModalHandlesDue()) "Timed scrolling break active · break timer in charge" else "Break over · scroll guard active"
                 rest?.phase == "PAUSED" -> "Break paused · watching for scrolling"
                 focus != null -> "Focus scroll guard active · catches scrolling fast"
                 options.scrollAllApps -> {

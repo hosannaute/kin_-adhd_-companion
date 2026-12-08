@@ -50,16 +50,17 @@ class UsagePoller(private val context: Context, private val tracker: UsageSessio
         val initial = wall == null
         val begin = wall ?: (nowWall - 24 * 60 * 60_000L)
         val events = context.getSystemService(UsageStatsManager::class.java).queryEvents(begin, nowWall)
-            ?: run { reset(); return null }
-        val event = UsageEvents.Event()
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            // On first use infer the foreground app, but start counting only from now.
-            val at = if (initial) nowElapsed else
-                nowElapsed - (nowWall - event.timeStamp).coerceIn(0, nowWall - begin)
-            when (event.eventType) {
-                UsageEvents.Event.MOVE_TO_FOREGROUND -> event.packageName?.let { tracker.foreground(it, at) }
-                UsageEvents.Event.MOVE_TO_BACKGROUND -> event.packageName?.let { tracker.background(it, at) }
+        if (events != null) {
+            val event = UsageEvents.Event()
+            while (events.hasNextEvent()) {
+                events.getNextEvent(event)
+                // On first use infer the foreground app, but start counting only from now.
+                val at = if (initial) nowElapsed else
+                    nowElapsed - (nowWall - event.timeStamp).coerceIn(0, nowWall - begin)
+                when (event.eventType) {
+                    UsageEvents.Event.MOVE_TO_FOREGROUND -> event.packageName?.let { tracker.foreground(it, at) }
+                    UsageEvents.Event.MOVE_TO_BACKGROUND -> event.packageName?.let { tracker.background(it, at) }
+                }
             }
         }
         wall = nowWall; elapsed = nowElapsed

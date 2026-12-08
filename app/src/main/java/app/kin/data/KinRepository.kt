@@ -5,6 +5,7 @@ import android.os.SystemClock
 import android.provider.Settings
 import androidx.room.withTransaction
 import app.kin.domain.*
+import app.kin.services.BreakNotifications
 import app.kin.services.Scheduler
 import app.kin.services.TimerAlerts
 import app.kin.KinApplication
@@ -147,11 +148,22 @@ class KinRepository(private val context: Context, private val db: KinDatabase, p
     }
 
     suspend fun resumeFocus(id: Long) {
+        var completedBreakId: Long? = null
         val delay = db.withTransaction {
             val session = dao.session(id) ?: return@withTransaction null
             if (session.ended || session.running) return@withTransaction null
+            dao.activeFocusBreak(id)?.let { activeBreak ->
+                dao.updateBreak(activeBreak.copy(phase = "COMPLETED", revision = activeBreak.revision + 1))
+                completedBreakId = activeBreak.id
+            }
+            val otherBreak = dao.currentBreak()
+            if (otherBreak != null && otherBreak.id != completedBreakId) return@withTransaction null
             dao.updateSession(session.copy(startedElapsed = SystemClock.elapsedRealtime(), bootCount = boot(), running = true))
             session.remainingMillis
+        }
+        completedBreakId?.let { bid ->
+            scheduler.cancelBreak(bid)
+            BreakNotifications.cancel(context, bid)
         }
         delay?.let { scheduler.focus(id, it) }
     }

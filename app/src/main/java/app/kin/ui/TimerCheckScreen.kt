@@ -1,6 +1,7 @@
 package app.kin.ui
 
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -41,8 +42,9 @@ private fun CheckStepHeader(step: Int, title: String) {
 
 @Composable
 fun TimerCheckScreen(vm: KinViewModel, onBack: () -> Unit, openFocus: () -> Unit) {
-    var permissions by remember { mutableStateOf(false) }
-    if (permissions) { PermissionSetupScreen(vm) { permissions = false }; return }
+    var permissions by rememberSaveable { mutableStateOf(false) }
+    if (permissions) { PermissionSetupScreen(vm, onBack = { permissions = false }) { permissions = false }; return }
+    BackHandler { onBack() }
     val tasks by vm.tasks.collectAsStateWithLifecycle()
     val rest by vm.activeBreak.collectAsStateWithLifecycle()
     val focus by vm.focus.collectAsStateWithLifecycle()

@@ -147,6 +147,8 @@ class BreakPersistenceTest {
         assertTrue(focusBreak.isFocusBreak())
         assertEquals(focusId, focusBreak.focusSessionId)
         assertEquals(600_000L, focusBreak.durationMillis)
+        assertFalse(breaks.pause(focusBreak.id, focusBreak.revision))
+        assertEquals("RUNNING", db.dao().breakSession(focusBreak.id)!!.phase)
         assertFalse(db.dao().session(focusId)!!.running)
         assertTrue(repo.remaining(db.dao().session(focusId)!!) in (23 * 60_000L + 50_000L)..(24 * 60_000L + 5_000L))
         assertEquals(1, db.dao().focusBreakCount(focusId))
@@ -154,6 +156,18 @@ class BreakPersistenceTest {
         assertTrue(breaks.resumeFocusFromBreak(focusBreak.id, focusBreak.revision))
         assertTrue(db.dao().session(focusId)!!.running)
         assertTrue(runCatching { breaks.beginFocusBreak(focusId, 5) }.isFailure)
+    }
+
+    @Test fun resumingFocusDirectlyCompletesActiveMidFocusBreakWithoutDualTimers() = runBlocking {
+        val focusId = repo.startFocus(15, null).also { focusIds += it }
+        val focusBreak = breaks.beginFocusBreak(focusId, 5).also { ids += it.id }
+        assertEquals("RUNNING", db.dao().breakSession(focusBreak.id)!!.phase)
+        assertFalse(db.dao().session(focusId)!!.running)
+
+        repo.resumeFocus(focusId)
+        assertEquals("COMPLETED", db.dao().breakSession(focusBreak.id)!!.phase)
+        assertNull(db.dao().currentBreak())
+        assertTrue(db.dao().session(focusId)!!.running)
     }
 
     @Test fun midFocusBreakCannotBeSnoozedAndResumesExactFocusRemainingTime() = runBlocking {

@@ -55,7 +55,11 @@ object BreakNotifications {
         if (value != null) {
             builder.setContentIntent(open(context, value, false))
             when (value.phase) {
-                "RUNNING" -> builder.addAction(0, "Pause break", action(context, value, "PAUSE"))
+                "RUNNING" -> if (isFocusBreak) {
+                    builder.addAction(0, "Return to focus", action(context, value, "RESUME_FOCUS"))
+                } else {
+                    builder.addAction(0, "Pause break", action(context, value, "PAUSE"))
+                }
                 "PAUSED" -> builder.addAction(0, "Resume break", action(context, value, "RESUME"))
                 "DUE" -> {
                     if (isFocusBreak) {

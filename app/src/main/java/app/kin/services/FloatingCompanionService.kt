@@ -197,7 +197,7 @@ class FloatingCompanionService : Service(), LifecycleOwner, SavedStateRegistryOw
     private fun openGoals() {
         acknowledge(10, "One tiny step is enough.")
         try {
-            startActivity(Intent(this, MainActivity::class.java).putExtra("route", "world")
+            startActivity(Intent(this, MainActivity::class.java).putExtra("route", "tasks")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         } catch (_: ActivityNotFoundException) { bubble = "Open KIN to return to your goals." }
     }

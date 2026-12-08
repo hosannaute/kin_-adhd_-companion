@@ -44,9 +44,9 @@ private enum class SettingsFilter(val label: String) {
 
 @Composable
 fun SettingsScreen(vm: KinViewModel, pref: UserPreferences, openFocus: () -> Unit, onBack: () -> Unit = {}) {
-    var setup by remember { mutableStateOf(false) }
+    var setup by rememberSaveable { mutableStateOf(false) }
     if (setup) { PermissionSetupScreen(vm, onBack = { setup = false }) { setup = false }; return }
-    var timerCheck by remember { mutableStateOf(false) }
+    var timerCheck by rememberSaveable { mutableStateOf(false) }
     if (timerCheck) { TimerCheckScreen(vm, { timerCheck = false }, openFocus); return }
     val context = LocalContext.current
     val versionName = remember(context) {
@@ -103,7 +103,6 @@ fun SettingsScreen(vm: KinViewModel, pref: UserPreferences, openFocus: () -> Uni
         }
         if (show(SettingsFilter.SCROLL)) {
             item { SettingsSectionHeader(Icons.Outlined.TouchApp, "SCROLL DETECTION & FLOATING") }
-            item { FloatingSettings(vm) }
             item {
                 SoftCard {
                     Text("Companion window setup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
@@ -116,6 +115,7 @@ fun SettingsScreen(vm: KinViewModel, pref: UserPreferences, openFocus: () -> Uni
                     SanctuaryOutlinedButton(label = "Check timer on this phone", onClick = { timerCheck = true }, height = 46.dp)
                 }
             }
+            item { FloatingSettings(vm) }
         }
         if (show(SettingsFilter.TIMERS)) {
             item { SettingsSectionHeader(Icons.Outlined.NotificationsActive, "TIMERS, SOUNDS & REMINDERS") }

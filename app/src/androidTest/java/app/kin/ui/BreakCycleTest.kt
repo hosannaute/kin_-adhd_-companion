@@ -409,6 +409,8 @@ class BreakCycleTest {
         val paused = app.database.dao().currentBreak()!!
         val dock = app.timerPreferences.flow.first()
         compose.onNodeWithText("Home",useUnmergedTree = true).performClick()
+        expect("Hello, dreamer")
+        compose.onNodeWithTag("home_screen").performScrollToNode(hasText("Floating timer"))
         expect("Floating timer")
         compose.onNodeWithTag("home_screen").performScrollToNode(hasText("Show"))
         compose.onNodeWithText("Show").performClick()

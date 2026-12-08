@@ -269,12 +269,14 @@ fun BreakCountdownPanel(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SanctuaryOutlinedButton(
-                    label = if (value.phase == "PAUSED") "Resume" else "Pause",
-                    onClick = onPause,
-                    modifier = Modifier.weight(1f),
-                    height = 40.dp
-                )
+                if (!value.isFocusBreak()) {
+                    SanctuaryOutlinedButton(
+                        label = if (value.phase == "PAUSED") "Resume" else "Pause",
+                        onClick = onPause,
+                        modifier = Modifier.weight(1f),
+                        height = 40.dp
+                    )
+                }
                 ForestPrimaryButton(
                     label = "Open KIN",
                     onClick = onOpen,

@@ -4,7 +4,7 @@
     <string name="scroll_detector_label">KIN Auto Scroll Detection</string>
     <string name="scroll_detector_description">Detects continuous scrolling offline so KIN can gently remind you when you have been scrolling past your chosen limit. KIN never reads screen text, messages, or passwords.</string>
     <string name="scroll_disclosure_title">How Auto Scroll Detection works</string>
-    <string name="scroll_disclosure_body">KIN uses Android\'s Accessibility Service strictly to detect continuous scroll gestures and app switches so it can pop up a gentle reminder after your chosen time limit.\n\n• 100% offline — nothing leaves your phone.\n• Never reads screen text, messages, passwords, or history.\n• You can pause, exclude specific apps, or disable it anytime.</string>
+    <string name="scroll_disclosure_body" formatted="false">KIN uses Android\'s Accessibility Service strictly to detect continuous scroll gestures and app switches so it can pop up a gentle reminder after your chosen time limit.\n\n• 100% offline — nothing leaves your phone.\n• Never reads screen text, messages, passwords, or history.\n• You can pause, exclude specific apps, or disable it anytime.</string>
     <string name="scroll_restricted_hint">Installed from an APK on Android 13+? If Android shows "Restricted setting", open KIN\'s App Info → tap the top-right ⋮ menu → "Allow restricted settings", then return to Accessibility.</string>
     <string name="nav_home">Home</string>
     <string name="nav_tasks">Tasks</string>

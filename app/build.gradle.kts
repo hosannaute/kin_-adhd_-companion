@@ -15,6 +15,20 @@ android {
         versionName = "1.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
+    signingConfigs {
+        val storePath = System.getenv("KIN_KEYSTORE_PATH") ?: providers.gradleProperty("kin.keystore.path").orNull
+        val storePass = System.getenv("KIN_KEYSTORE_PASSWORD") ?: providers.gradleProperty("kin.keystore.password").orNull
+        val keyAliasVal = System.getenv("KIN_KEY_ALIAS") ?: providers.gradleProperty("kin.key.alias").orNull
+        val keyPass = System.getenv("KIN_KEY_PASSWORD") ?: providers.gradleProperty("kin.key.password").orNull
+        if (!storePath.isNullOrBlank() && !storePass.isNullOrBlank() && !keyAliasVal.isNullOrBlank() && !keyPass.isNullOrBlank()) {
+            create("release") {
+                storeFile = file(storePath)
+                storePassword = storePass
+                keyAlias = keyAliasVal
+                keyPassword = keyPass
+            }
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = true
@@ -25,7 +39,7 @@ android {
             )
             // Sign release builds using a local release keystore when configured via env/properties,
             // falling back to debug signing only for local preview builds.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     buildFeatures { compose = true }

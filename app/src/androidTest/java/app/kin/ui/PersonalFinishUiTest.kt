@@ -86,7 +86,10 @@ class PersonalFinishUiTest {
         compose.waitUntil(15_000) { runBlocking { app.completions.flow.first() == 0L } }
         assertNull(dao.currentFocus());assertNull(dao.currentBreak())
         assertEquals(xp + 15,dao.companion().first()!!.xp)
-        scenario!!.recreate();expect("Hello, dreamer")
+        scenario!!.recreate()
+        compose.waitUntil(60_000) { compose.onAllNodesWithTag("home_screen").fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
+        compose.onNodeWithTag("home_screen").performScrollToIndex(0)
+        expect("Hello, dreamer")
         compose.onNodeWithText("Congratulations!").assertDoesNotExist()
         compose.onNodeWithTag("home_screen").performScrollToNode(hasText("Floating timer"))
         compose.onNodeWithText("Floating timer").assertIsDisplayed()

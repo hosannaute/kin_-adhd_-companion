@@ -116,7 +116,8 @@ fun TimerControls(
     onTakeFocusBreak: (Int) -> Unit = {},
     onStop: () -> Unit,
     stage: Evolution = Evolution.CURIOUS,
-    reducedMotion: Boolean = false
+    reducedMotion: Boolean = false,
+    errorMessage: String? = null
 ) {
     var step by remember(focus, title, isFocusBreak) { mutableStateOf(TimerControlStep.MAIN) }
     var selectedBreakMinutes by remember(focus, title) { mutableIntStateOf(5) }
@@ -176,6 +177,15 @@ fun TimerControls(
                 }
             } else null
         ) {
+            if (!errorMessage.isNullOrBlank()) {
+                Text(
+                    errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
             when (step) {
                 TimerControlStep.CONFIRM_STOP_BREAK -> {
                     Column(
@@ -285,12 +295,21 @@ fun TimerControls(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    ForestPrimaryButton(
-                        label = if (paused) "Resume" else "Pause",
-                        leadingIcon = if (paused) Icons.Filled.PlayArrow else Icons.Outlined.Pause,
-                        onClick = onPause,
-                        height = 48.dp
-                    )
+                    if (!focus && isFocusBreak) {
+                        ForestPrimaryButton(
+                            label = "Return to focus",
+                            leadingIcon = Icons.Filled.PlayArrow,
+                            onClick = onStart,
+                            height = 48.dp
+                        )
+                    } else {
+                        ForestPrimaryButton(
+                            label = if (paused) "Resume" else "Pause",
+                            leadingIcon = if (paused) Icons.Filled.PlayArrow else Icons.Outlined.Pause,
+                            onClick = onPause,
+                            height = 48.dp
+                        )
+                    }
                     if (focus && canTakeFocusBreak) {
                         SandSecondaryButton(
                             label = "Take a scrolling break (max 10m)",
@@ -299,9 +318,9 @@ fun TimerControls(
                             height = 46.dp
                         )
                     }
-                    if (!focus) {
+                    if (!focus && !isFocusBreak) {
                         SanctuaryOutlinedButton(
-                            label = if (isFocusBreak) "Return to focus" else "Start task",
+                            label = "Start task",
                             onClick = onStart,
                             height = 46.dp
                         )
