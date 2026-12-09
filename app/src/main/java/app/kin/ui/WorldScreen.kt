@@ -43,6 +43,8 @@ fun WorldScreen(vm: KinViewModel, pref: UserPreferences, openChat: () -> Unit = 
     val achievements by vm.achievements.collectAsStateWithLifecycle()
     val xp = companion?.xp ?: 0
     val stage = Evolution.at(xp)
+    val isEgg = stage == Evolution.EGG
+    val xpToHatch = (Evolution.BABY.threshold - xp).coerceAtLeast(1)
     val next = Evolution.entries.getOrNull(stage.ordinal + 1)
     var goalEditor by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<PersonalGoal?>(null) }
@@ -108,25 +110,48 @@ fun WorldScreen(vm: KinViewModel, pref: UserPreferences, openChat: () -> Unit = 
                         Icon(Icons.Outlined.BarChart, contentDescription = "View XP and goals", tint = Color(0xFFF6F5F0), modifier = Modifier.size(20.dp))
                     }
                 }
-                Surface(
-                    onClick = openChat,
-                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 44.dp),
-                    shape = RoundedCornerShape(999.dp),
-                    color = Color(0xD915291E),
-                    border = BorderStroke(1.dp, Color(0x4DFFFFFF))
-                ) {
-                    Row(
-                        Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                if (isEgg) {
+                    Surface(
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 44.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xD915291E),
+                        border = BorderStroke(1.dp, Color(0x4DFFFFFF))
                     ) {
-                        Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, tint = Color(0xFFF6F5F0), modifier = Modifier.size(17.dp))
-                        Text(
-                            "Talk to ${pref.name}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color(0xFFF6F5F0),
-                            fontWeight = FontWeight.Medium
-                        )
+                        Row(
+                            Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Outlined.Lock, contentDescription = null, tint = Color(0xFFD2DBD4), modifier = Modifier.size(17.dp))
+                            Text(
+                                "Hatch at ${Evolution.BABY.threshold} XP to talk",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFFD2DBD4),
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        onClick = openChat,
+                        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 44.dp),
+                        shape = RoundedCornerShape(999.dp),
+                        color = Color(0xD915291E),
+                        border = BorderStroke(1.dp, Color(0x4DFFFFFF))
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(Icons.Outlined.ChatBubbleOutline, contentDescription = null, tint = Color(0xFFF6F5F0), modifier = Modifier.size(17.dp))
+                            Text(
+                                "Talk to ${pref.name}",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFFF6F5F0),
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
                 Box(
@@ -197,25 +222,47 @@ fun WorldScreen(vm: KinViewModel, pref: UserPreferences, openChat: () -> Unit = 
                         )
                     }
                 }
-                Surface(
-                    onClick = openChat,
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerLow,
-                    border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.85f))
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                if (isEgg) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.85f))
                     ) {
-                        Icon(Icons.Outlined.Lightbulb, contentDescription = null, tint = palette.xpGold, modifier = Modifier.size(20.dp))
-                        Text(
-                            "Keep going. You're doing great.",
-                            Modifier.weight(1f),
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(Icons.Outlined.Lock, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
+                            Text(
+                                "${pref.name} is still an egg. Earn $xpToHatch more XP to hatch and start chatting.",
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        onClick = openChat,
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.85f))
+                    ) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(Icons.Outlined.Lightbulb, contentDescription = null, tint = palette.xpGold, modifier = Modifier.size(20.dp))
+                            Text(
+                                "Keep going. You're doing great.",
+                                Modifier.weight(1f),
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Icon(Icons.AutoMirrored.Outlined.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     }
                 }
             }

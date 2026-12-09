@@ -111,7 +111,9 @@ class TimerAlertsTest {
         assertEquals(TimerAlerts.channelId(TimerAlertKind.FOCUS,AlertMode.SOUND_VIBRATION,app.sounds.flow.first().focusEnd),posted.notification.channelId)
         delay(150);assertFalse(app.repository.refreshFocus(id))
         assertEquals(posted.postTime,manager.activeNotifications.single { it.tag==posted.tag }.postTime)
-        val early=app.repository.startFocus(25,task);app.repository.stopFocus(early)
+        assertTrue(dao.task(task.id)!!.completed)
+        val secondId=app.repository.saveTask(Task(title="Another page",minutes=25))
+        val early=app.repository.startFocus(25,dao.task(secondId)!!);app.repository.stopFocus(early)
         assertTrue(manager.activeNotifications.none { it.tag=="kin.focus.$early" })
     }
     @Test fun cancelledUiCallbackStillSavesAndDeliversNaturalCompletionExactlyOnce()=runBlocking<Unit> {

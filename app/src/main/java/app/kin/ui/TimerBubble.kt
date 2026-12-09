@@ -138,7 +138,7 @@ fun TimerControls(
     }
     val badge = when (step) {
         TimerControlStep.CONFIRM_STOP_BREAK -> "-${Rewards.BREAK_STOP_PENALTY} XP CHECK IN"
-        TimerControlStep.CONFIRM_FINISH_FOCUS -> "END EARLY CHECK IN"
+        TimerControlStep.CONFIRM_FINISH_FOCUS -> "-${Rewards.FOCUS_CANCEL_PENALTY} XP CHECK IN"
         TimerControlStep.PICK_FOCUS_BREAK -> "MAX ${BreakPolicy.MAX_FOCUS_BREAK_MINUTES} MIN · 1 PER SESSION"
         TimerControlStep.MAIN -> when {
             paused && focus -> "FOCUS PAUSED"
@@ -229,8 +229,9 @@ fun TimerControls(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
+                        XpBadge("-${Rewards.FOCUS_CANCEL_PENALTY} XP to $companionName", positive = false)
                         Text(
-                            "Finishing \"$title\" early saves the interruption with 0 XP earned for $companionName. Want to pause briefly instead?",
+                            "Cancelling \"$title\" early stops the session and reduces $companionName's XP by ${Rewards.FOCUS_CANCEL_PENALTY} XP. Pause briefly or keep focusing to protect and grow your XP.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
@@ -240,7 +241,7 @@ fun TimerControls(
                             onClick = { step = TimerControlStep.MAIN }
                         )
                         SanctuaryOutlinedButton(
-                            label = "Yes, finish early",
+                            label = "Yes, finish early (-${Rewards.FOCUS_CANCEL_PENALTY} XP)",
                             destructive = true,
                             onClick = { step = TimerControlStep.MAIN; onStop() }
                         )

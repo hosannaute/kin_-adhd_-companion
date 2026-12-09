@@ -58,8 +58,8 @@ class PersonalFinishUiTest {
     private fun expect(text: String) {
         compose.waitUntil(60_000) { compose.onAllNodesWithText(text).fetchSemanticsNodes(atLeastOneRootRequired = false).isNotEmpty() }
     }
-    private suspend fun complete(): Long {
-        val id = app.repository.startFocus(1,task)
+    private suspend fun complete(targetTask: Task = task): Long {
+        val id = app.repository.startFocus(1,targetTask)
         dao.updateSession(dao.session(id)!!.copy(remainingMillis = 1,startedElapsed = SystemClock.elapsedRealtime() - 100))
         assertTrue(app.repository.refreshFocus(id));assertEquals(id,app.completions.flow.first())
         val deadline = SystemClock.elapsedRealtime() + 15_000
@@ -78,6 +78,7 @@ class PersonalFinishUiTest {
     @Test fun homeFinishOffersStopAndAcknowledgementSurvivesRecreationWithoutChangingXp() = runBlocking<Unit> {
         val xp = dao.companion().first()?.xp ?: 0
         complete()
+        assertTrue(dao.task(task.id)!!.completed)
         scenario = ActivityScenario.launch(MainActivity::class.java)
         expect("Congratulations!")
         compose.onNodeWithTag("home_screen").performScrollToNode(hasText("Stop"))
@@ -96,9 +97,13 @@ class PersonalFinishUiTest {
         screenshot("home")
     }
     @Test fun completionNotificationOpensBreakChoicesAndStaleStopCannotDismissANewerCompletion() = runBlocking<Unit> {
-        val first = complete()
+        val secondId = app.repository.saveTask(Task(title = "Second chapter",minutes = 15))
+        val nextId = app.repository.saveTask(Task(title = "Third chapter",minutes = 15))
+        val secondTask = dao.task(secondId)!!
+        val nextTask = dao.task(nextId)!!
+        val first = complete(task)
         val oldStop = manager.activeNotifications.single { it.tag == "kin.focus.$first" }.notification.actions.single { it.title.toString() == "Stop" }.actionIntent
-        val second = complete()
+        val second = complete(secondTask)
         oldStop.send()
         SystemClock.sleep(300)
         assertEquals(second,app.completions.flow.first())
@@ -110,7 +115,7 @@ class PersonalFinishUiTest {
         compose.onNodeWithText("Begin break").performClick()
         expect("Your scrolling break")
         assertEquals(600_000L,dao.currentBreak()!!.durationMillis)
-        assertEquals(task.id,dao.currentBreak()!!.taskId)
+        assertEquals(nextTask.id,dao.currentBreak()!!.taskId)
     }
     @Test fun soundSheetUsesOptionsAndPersistsSelectionAcrossRecreation() = runBlocking<Unit> {
         scenario = ActivityScenario.launch(Intent(app,MainActivity::class.java).putExtra("route","more"))

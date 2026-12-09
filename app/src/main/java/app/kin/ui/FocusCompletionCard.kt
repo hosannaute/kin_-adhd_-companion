@@ -72,7 +72,8 @@ fun FocusCompletionCard(
             }
             Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    "You made time for ${session.taskTitle}. Your progress is saved. You can stop here or enjoy a break.",
+                    if (session.taskId != null) "${session.taskTitle} is ticked and moved to Completed! Your progress is saved. You can stop here or enjoy a break."
+                    else "You made time for ${session.taskTitle}. Your progress is saved. You can stop here or enjoy a break.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -130,10 +131,15 @@ fun FocusCompletionOverlayPanel(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text("COMPLETED FOCUS", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(
+                        if (session.taskId != null) "TASK COMPLETED" else "COMPLETED FOCUS",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
                     Text(session.taskTitle, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                     Text(
-                        "$companionName grew stronger from your $mins-minute focus!",
+                        if (session.taskId != null) "${session.taskTitle} moved to Completed · $companionName grew stronger from your $mins-minute session!"
+                        else "$companionName grew stronger from your $mins-minute focus!",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center

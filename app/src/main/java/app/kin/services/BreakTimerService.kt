@@ -477,7 +477,7 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                         onStop = {
                             scope.launch {
                                 if (rest != null) app.breaks.stop(rest.id, rest.revision, penalizeXp = true)
-                                else if (work != null) app.repository.stopFocus(work.id)
+                                else if (work != null) app.repository.stopFocus(work.id, penalizeXp = true)
                                 dbDirty = true
                                 tick()
                             }

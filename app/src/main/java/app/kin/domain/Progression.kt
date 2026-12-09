@@ -12,6 +12,8 @@ object Rewards {
     const val FOCUS = 15
     const val MILESTONE = 50
     const val BREAK_STOP_PENALTY = 10
+    const val FOCUS_CANCEL_PENALTY = 10
+    const val SCROLL_DRIFT_PENALTY = 10
     fun task(minutes: Int) = when { minutes <= 15 -> 10; minutes <= 45 -> 20; else -> 30 }
 
     /** Longer completed focus sessions award progressively higher XP. */

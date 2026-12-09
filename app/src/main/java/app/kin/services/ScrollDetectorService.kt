@@ -456,6 +456,11 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
         if (!isPreview && kind != ScrollAlertKind.IDLE) {
             nudgeHaptic()
         }
+        if (!isPreview && kind in listOf(ScrollAlertKind.FOCUS_ACTIVE, ScrollAlertKind.FOCUS_PAUSED) && focusGuard.catchCount >= 3) {
+            activeFocusSession?.id?.let { sessionId ->
+                scope.launch { app.repository.penalizeScrollDrift(sessionId) }
+            }
+        }
         attachOverlay()
         updateStatus()
     }
@@ -642,6 +647,19 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                                                         focusGuard.allowAppForSession(alert.packageName, SystemClock.elapsedRealtime())
                                                     }
                                                     dismissOverlay()
+                                                },
+                                                onCancelFocus = {
+                                                    if (isPreview) {
+                                                        dismissOverlay()
+                                                    } else {
+                                                        scope.launch {
+                                                            focusSession?.let { s ->
+                                                                app.repository.stopFocus(s.id, penalizeXp = true)
+                                                            }
+                                                            focusGuard.reset(SystemClock.elapsedRealtime())
+                                                            dismissOverlay()
+                                                        }
+                                                    }
                                                 },
                                                 onResumePausedBreak = {
                                                     if (!isPreview) {

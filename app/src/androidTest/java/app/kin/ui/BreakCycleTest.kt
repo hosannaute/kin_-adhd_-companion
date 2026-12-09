@@ -527,6 +527,8 @@ class BreakCycleTest {
         val focus = app.database.dao().currentFocus()!!
         app.database.dao().updateSession(focus.copy(remainingMillis = 1_500, startedElapsed = SystemClock.elapsedRealtime()))
         await { runBlocking { app.database.dao().session(focus.id)!!.completed } }
+        assertTrue(app.database.dao().task(task.id)!!.completed)
+        app.repository.saveTask(Task(title = "Next step", minutes = 15))
         expect("Focus complete · +65 XP")
         assertEquals(xp + 65, app.database.dao().companion().first()!!.xp)
         assertFalse(app.repository.refreshFocus(focus.id))

@@ -169,7 +169,7 @@ class KinRepository(private val context: Context, private val db: KinDatabase, p
         delay?.let { scheduler.focus(id, it) }
     }
 
-    suspend fun stopFocus(id: Long) {
+    suspend fun stopFocus(id: Long, penalizeXp: Boolean = false) {
         refreshFocus(id)
         var cancelledBreakId: Long? = null
         db.withTransaction {
@@ -181,16 +181,30 @@ class KinRepository(private val context: Context, private val db: KinDatabase, p
                     dao.updateBreak(activeBreak.copy(phase = "STOPPED", revision = activeBreak.revision + 1))
                     cancelledBreakId = activeBreak.id
                 }
+                if (penalizeXp) {
+                    dao.initCompanion(CompanionState())
+                    dao.penalize(Rewards.FOCUS_CANCEL_PENALTY)
+                }
             }
         }
         cancelledBreakId?.let(scheduler::cancelBreak)
         scheduler.cancelFocus(id)
     }
 
+    suspend fun penalizeScrollDrift(sessionId: Long): Boolean = db.withTransaction {
+        val session = dao.session(sessionId) ?: return@withTransaction false
+        if (session.ended) return@withTransaction false
+        dao.initCompanion(CompanionState())
+        dao.penalize(Rewards.SCROLL_DRIFT_PENALTY)
+        true
+    }
+
     /** Exactly-once completion under a DB transaction. Reboot interrupts, rather than rewards, an active session. */
     // The active-focus flow changes at commit and can cancel the caller's collectLatest.
     // Finish the clock transition and its one completion delivery together.
     suspend fun refreshFocus(id: Long): Boolean = withContext(NonCancellable) {
+        var completedTaskId: Long? = null
+        var nextOccurrence: Task? = null
         val completed = db.withTransaction {
             val session = dao.session(id) ?: return@withTransaction null
             if (session.ended || !session.running) return@withTransaction null
@@ -206,9 +220,26 @@ class KinRepository(private val context: Context, private val db: KinDatabase, p
             award(earnedXp)
             val mins = (session.durationMillis / 60_000L).coerceAtLeast(1)
             dao.insertAchievement(Achievement("focus:$id", "Completed a $mins minute focus session (+$earnedXp XP)"))
+            val linkedTask = session.taskId?.let { dao.task(it) }
+            if (linkedTask != null && !linkedTask.resolved) {
+                val following = createNextOccurrence(linkedTask)
+                dao.updateTask(
+                    linkedTask.copy(
+                        completed = true,
+                        skipped = false,
+                        rewarded = true,
+                        nextOccurrenceId = following?.id
+                    )
+                )
+                dao.insertAchievement(Achievement("task:${linkedTask.id}", "Completed ${linkedTask.title}"))
+                completedTaskId = linkedTask.id
+                nextOccurrence = following
+            }
             session.copy(ended = true, completed = true, running = false, remainingMillis = 0)
         }
         if (completed != null) {
+            completedTaskId?.let(scheduler::cancelTask)
+            nextOccurrence?.let(scheduler::task)
             val app = context.applicationContext as KinApplication
             if (db === app.database) try { app.completions.register(completed.id) } catch (_: java.io.IOException) { }
             TimerAlerts.focus(context, completed)

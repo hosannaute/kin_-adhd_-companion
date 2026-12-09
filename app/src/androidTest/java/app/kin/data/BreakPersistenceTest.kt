@@ -91,7 +91,7 @@ class BreakPersistenceTest {
         assertEquals(15, db.dao().companion().first()!!.xp)
         assertEquals(1, db.dao().sessionCount().first())
         assertEquals("COMPLETED", db.dao().breakSession(value.id)!!.phase)
-        assertFalse(db.dao().task(value.taskId!!)!!.completed)
+        assertTrue(db.dao().task(value.taskId!!)!!.completed)
     }
     @Test fun earlyFinishAndStopNeverRewardTheBreak() = runBlocking {
         val value = begin(); val id = breaks.startFocus(value.id, value.revision, 5); focusIds += id
@@ -227,5 +227,22 @@ class BreakPersistenceTest {
         elapsed += 180_000L; wall += 180_000L
         val refreshed = breaks.refresh(focusBreak.id)!!
         assertEquals("DUE", refreshed.phase)
+    }
+
+    @Test fun stopFocusWithPenaltyAndScrollDriftReduceCompanionXp() = runBlocking {
+        db.dao().initCompanion(CompanionState(xp = 40))
+        repo.saveTask(Task(title = "Study chapter"))
+        val task = db.dao().allTasks().single()
+        val focusId = repo.startFocus(15, task).also { focusIds += it }
+
+        assertTrue(repo.penalizeScrollDrift(focusId))
+        assertEquals(30, db.dao().companion().first()!!.xp)
+
+        repo.stopFocus(focusId, penalizeXp = true)
+        val stopped = db.dao().session(focusId)!!
+        assertTrue(stopped.ended)
+        assertFalse(stopped.completed)
+        assertEquals(20, db.dao().companion().first()!!.xp)
+        assertFalse(repo.penalizeScrollDrift(focusId))
     }
 }

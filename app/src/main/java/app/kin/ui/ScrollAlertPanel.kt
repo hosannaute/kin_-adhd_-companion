@@ -18,6 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.kin.domain.BreakPolicy
 import app.kin.domain.Evolution
+import app.kin.domain.Rewards
 import app.kin.services.BreakNotifications
 
 enum class ScrollAlertKind {
@@ -31,7 +32,8 @@ enum class ScrollAlertKind {
 private enum class FocusGuardSubStep {
     MAIN,
     PICK_BREAK,
-    CONFIRM_WORK_APP
+    CONFIRM_WORK_APP,
+    CONFIRM_CANCEL_FOCUS
 }
 
 @Composable
@@ -60,6 +62,7 @@ fun ScrollAlertPanel(
     onReturnToFocus: () -> Unit = {},
     onTakeFocusBreak: (Int) -> Unit = {},
     onAllowFocusWorkApp: () -> Unit = {},
+    onCancelFocus: () -> Unit = {},
     onResumePausedBreak: () -> Unit = {}
 ) {
     var confirmSnooze by remember(appLabel, minutes, seconds, isPreview, alertKind) { mutableStateOf(false) }
@@ -71,7 +74,7 @@ fun ScrollAlertPanel(
         ScrollAlertKind.FOCUS_ACTIVE, ScrollAlertKind.FOCUS_PAUSED -> when (focusSubStep) {
             FocusGuardSubStep.PICK_BREAK -> SanctuaryWindowTone.FOREST
             FocusGuardSubStep.CONFIRM_WORK_APP -> SanctuaryWindowTone.AMBER
-            FocusGuardSubStep.MAIN -> SanctuaryWindowTone.TERRACOTTA
+            FocusGuardSubStep.MAIN, FocusGuardSubStep.CONFIRM_CANCEL_FOCUS -> SanctuaryWindowTone.TERRACOTTA
         }
         ScrollAlertKind.BREAK_DUE -> SanctuaryWindowTone.FOREST
         ScrollAlertKind.BREAK_PAUSED, ScrollAlertKind.IDLE -> SanctuaryWindowTone.AMBER
@@ -81,11 +84,13 @@ fun ScrollAlertPanel(
         alertKind == ScrollAlertKind.FOCUS_ACTIVE -> when (focusSubStep) {
             FocusGuardSubStep.PICK_BREAK -> "MID-FOCUS REST"
             FocusGuardSubStep.CONFIRM_WORK_APP -> "SESSION EXCEPTION"
+            FocusGuardSubStep.CONFIRM_CANCEL_FOCUS -> "-${Rewards.FOCUS_CANCEL_PENALTY} XP CHECK IN"
             FocusGuardSubStep.MAIN -> "FOCUS GUARD"
         }
         alertKind == ScrollAlertKind.FOCUS_PAUSED -> when (focusSubStep) {
             FocusGuardSubStep.PICK_BREAK -> "MID-FOCUS REST"
             FocusGuardSubStep.CONFIRM_WORK_APP -> "SESSION EXCEPTION"
+            FocusGuardSubStep.CONFIRM_CANCEL_FOCUS -> "-${Rewards.FOCUS_CANCEL_PENALTY} XP CHECK IN"
             FocusGuardSubStep.MAIN -> "FOCUS PAUSED · SCROLL GUARD"
         }
         alertKind == ScrollAlertKind.BREAK_PAUSED -> "BREAK PAUSED · SCROLL GUARD"
@@ -94,9 +99,10 @@ fun ScrollAlertPanel(
     }
     val headline = when {
         alertKind == ScrollAlertKind.FOCUS_ACTIVE || alertKind == ScrollAlertKind.FOCUS_PAUSED -> when (focusSubStep) {
-            FocusGuardSubStep.MAIN -> if (alertKind == ScrollAlertKind.FOCUS_PAUSED) "Your focus is paused — let's not drift" else "You're scrolling instead of focusing"
+            FocusGuardSubStep.MAIN -> if (alertKind == ScrollAlertKind.FOCUS_PAUSED) "Your timer is paused — go back to work" else "You're scrolling instead of focusing"
             FocusGuardSubStep.PICK_BREAK -> "Take a quick scrolling break"
             FocusGuardSubStep.CONFIRM_WORK_APP -> if (appLabel.isNotBlank()) "Using $appLabel for focus?" else "Using this app for focus?"
+            FocusGuardSubStep.CONFIRM_CANCEL_FOCUS -> "Cancel this session?"
         }
         alertKind == ScrollAlertKind.BREAK_PAUSED -> "Your break timer is paused"
         alertKind == ScrollAlertKind.BREAK_DUE -> "Your break is over"
@@ -155,6 +161,13 @@ fun ScrollAlertPanel(
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            XpBadge(
+                                text = if (focusCatchCount >= 3) "-${Rewards.SCROLL_DRIFT_PENALTY} XP deducted · continued scrolling"
+                                else "-${Rewards.FOCUS_CANCEL_PENALTY} XP if you keep scrolling or cancel",
+                                positive = false
+                            )
+                        }
                         Text(
                             BreakPolicy.focusScrollGuardMessage(
                                 focusTaskTitle,
@@ -168,7 +181,7 @@ fun ScrollAlertPanel(
                             modifier = Modifier.fillMaxWidth()
                         )
                         ForestPrimaryButton(
-                            label = if (alertKind == ScrollAlertKind.FOCUS_PAUSED) "Resume Focus" else "Return to Focus",
+                            label = if (alertKind == ScrollAlertKind.FOCUS_PAUSED) "Resume work" else "Return to work",
                             leadingIcon = Icons.Filled.PlayArrow,
                             onClick = onReturnToFocus
                         )
@@ -193,12 +206,25 @@ fun ScrollAlertPanel(
                                 onClick = onClosePreview,
                                 height = 44.dp
                             )
-                        } else if (canAllowFocusWorkApp && appLabel.isNotBlank()) {
+                        } else {
+                            if (canAllowFocusWorkApp && appLabel.isNotBlank()) {
+                                TextButton(
+                                    onClick = { focusSubStep = FocusGuardSubStep.CONFIRM_WORK_APP },
+                                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                                ) {
+                                    Text("This app is for my focus work", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
                             TextButton(
-                                onClick = { focusSubStep = FocusGuardSubStep.CONFIRM_WORK_APP },
+                                onClick = { focusSubStep = FocusGuardSubStep.CONFIRM_CANCEL_FOCUS },
                                 modifier = Modifier.align(Alignment.CenterHorizontally)
                             ) {
-                                Text("This app is for my focus work", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(
+                                    "Cancel session (-${Rewards.FOCUS_CANCEL_PENALTY} XP)",
+                                    color = MaterialTheme.colorScheme.error,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
@@ -241,7 +267,7 @@ fun ScrollAlertPanel(
                             modifier = Modifier.fillMaxWidth()
                         )
                         ForestPrimaryButton(
-                            label = "Return to Focus instead",
+                            label = "Return to work instead",
                             leadingIcon = Icons.Filled.PlayArrow,
                             onClick = onReturnToFocus
                         )
@@ -253,6 +279,44 @@ fun ScrollAlertPanel(
                             },
                             height = 46.dp
                         )
+                        TextButton(
+                            onClick = { focusSubStep = FocusGuardSubStep.MAIN },
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        ) {
+                            Text("Go back")
+                        }
+                    }
+
+                    FocusGuardSubStep.CONFIRM_CANCEL_FOCUS -> {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            XpBadge("-${Rewards.FOCUS_CANCEL_PENALTY} XP to $companionName", positive = false)
+                        }
+                        Text(
+                            "Cancelling \"${focusTaskTitle.ifBlank { "this session" }}\" stops your timer and deducts ${Rewards.FOCUS_CANCEL_PENALTY} XP from $companionName. Return to work to keep all your XP.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        ForestPrimaryButton(
+                            label = "Protect XP · Return to work",
+                            leadingIcon = Icons.Filled.PlayArrow,
+                            onClick = onReturnToFocus
+                        )
+                        Button(
+                            onClick = {
+                                focusSubStep = FocusGuardSubStep.MAIN
+                                onCancelFocus()
+                            },
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                            shape = RoundedCornerShape(999.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError
+                            )
+                        ) {
+                            Text("Yes, cancel (-${Rewards.FOCUS_CANCEL_PENALTY} XP)")
+                        }
                         TextButton(
                             onClick = { focusSubStep = FocusGuardSubStep.MAIN },
                             modifier = Modifier.align(Alignment.CenterHorizontally)

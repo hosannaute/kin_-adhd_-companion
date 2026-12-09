@@ -86,4 +86,21 @@ class PersistenceTest {
         assertEquals(0, db.dao().sessionCount().first())
         assertNull(db.dao().companion().first())
     }
+
+    @Test fun completingTaskFocusAutoCompletesLinkedTaskAndSchedulesNextRecurrence() = runBlocking {
+        val taskId = repository.saveTask(Task(title = "Daily journal", minutes = 25, repeatRule = "DAILY"))
+        val task = db.dao().task(taskId)!!
+        val sessionId = repository.startFocus(25, task)
+        val session = db.dao().session(sessionId)!!
+        db.dao().updateSession(session.copy(remainingMillis = 1, startedElapsed = SystemClock.elapsedRealtime() - 100))
+
+        assertTrue(repository.refreshFocus(sessionId))
+        val completed = db.dao().task(taskId)!!
+        assertTrue(completed.completed)
+        assertTrue(completed.rewarded)
+        assertNotNull(completed.nextOccurrenceId)
+        val next = db.dao().task(completed.nextOccurrenceId!!)!!
+        assertFalse(next.completed)
+        assertEquals(65, db.dao().companion().first()!!.xp)
+    }
 }

@@ -27,10 +27,10 @@ object BreakPolicy {
     fun focusScrollGuardMessage(task: String, appLabel: String, catches: Int, isPaused: Boolean): String {
         val where = if (appLabel.isBlank()) "another app" else appLabel
         return when {
-            isPaused -> "Your focus timer for $task is paused while you're scrolling in $where. Resume your focus timer — or take a capped 10-minute scrolling break so time stays honest."
-            catches <= 1 -> "You're in focus mode for $task, not break time. Put down the scroll in $where and return to one small step — or take a timed break (max 10 min) if you truly need a breather."
-            catches == 2 -> "Gentle check-in #2: $where is pulling your attention away from $task. Return to focus now to keep your XP safe, or take a capped break if you haven't used one yet."
-            else -> "Still scrolling in $where while $task is waiting. Stay gentle with yourself, but firm with the boundary: step back into focus now."
+            isPaused -> "Your timer for $task is paused while you're scrolling in $where. Go back to work now or you'll lose ${Rewards.FOCUS_CANCEL_PENALTY} XP if you continue scrolling or cancel — or take a capped 10-minute scrolling break."
+            catches <= 1 -> "You're scrolling in $where instead of working on $task. Go back to work now or you'll lose ${Rewards.FOCUS_CANCEL_PENALTY} XP if you continue scrolling or cancel — or take a timed break (max 10 min)."
+            catches == 2 -> "Gentle check-in #2: you're scrolling in $where again instead of $task. Return to work now — continuing to scroll or cancelling will cost you ${Rewards.FOCUS_CANCEL_PENALTY} XP."
+            else -> "You kept scrolling in $where while $task is waiting, so -${Rewards.SCROLL_DRIFT_PENALTY} XP was deducted. Go back to work now to protect the rest of your XP."
         }
     }
 

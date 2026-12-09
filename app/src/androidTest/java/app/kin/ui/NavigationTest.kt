@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import app.kin.KinApplication
 import app.kin.MainActivity
+import app.kin.data.CompanionState
 import app.kin.data.UserPreferences
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -20,13 +21,21 @@ class NavigationTest {
     @get:Rule val compose = createEmptyComposeRule()
     @Test fun allMajorScreensAreReachable() {
         val app = ApplicationProvider.getApplicationContext<KinApplication>()
-        runBlocking { app.preferences.markPermissionSetupReviewed(); app.preferences.save(UserPreferences(onboarded = true, reducedMotion = true)) }
+        runBlocking {
+            app.database.dao().clearCompanion()
+            app.preferences.markPermissionSetupReviewed()
+            app.preferences.save(UserPreferences(onboarded = true, reducedMotion = true))
+        }
         ActivityScenario.launch(MainActivity::class.java).use {
             compose.waitUntil(10_000) { compose.onAllNodesWithText("Hello, dreamer").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Tasks", useUnmergedTree = true).performClick()
             compose.onNodeWithText("Your adventures").assertIsDisplayed()
             compose.onNodeWithText("Companion", useUnmergedTree = true).performClick()
             compose.onNodeWithText("Evolution stages").assertIsDisplayed()
+            compose.onNodeWithText("Hatch at 50 XP to talk").assertIsDisplayed()
+            compose.onNodeWithText("Talk to ", substring = true, useUnmergedTree = true).assertDoesNotExist()
+            runBlocking { app.database.dao().initCompanion(CompanionState(xp = 50)) }
+            compose.waitUntil(10_000) { compose.onAllNodesWithText("Talk to ", substring = true, useUnmergedTree = true).fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Talk to ", substring = true, useUnmergedTree = true).performClick()
             compose.onNodeWithText("Offline companion · guided responses").assertIsDisplayed()
             compose.onNodeWithText("Home", useUnmergedTree = true).performClick()

@@ -396,7 +396,7 @@ fun FocusScreen(
             item { Text("$count completed sessions · No pressure to keep a streak", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
             item {
                 Text(
-                    "Finishing early saves the interruption without XP. Mid-focus scrolling breaks are capped at 10 minutes (1 per session, no snooze).",
+                    "Cancelling a session early deducts ${Rewards.FOCUS_CANCEL_PENALTY} XP. Longer focus and task sessions award more XP. Mid-focus scrolling breaks are capped at 10 minutes (1 per session, no snooze).",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -418,7 +418,7 @@ fun FocusScreen(
     }
     if (confirmFinishEarly) {
         SanctuaryDialog(
-            title = "Are you sure?",
+            title = "Cancel this session?",
             tone = SanctuaryWindowTone.TERRACOTTA,
             stage = stage,
             reducedMotion = pref.reducedMotion,
@@ -427,18 +427,19 @@ fun FocusScreen(
             actions = {
                 ForestPrimaryButton("Keep focusing", onClick = { confirmFinishEarly = false }, height = 46.dp)
                 SanctuaryOutlinedButton(
-                    label = "Yes, finish early",
+                    label = "Yes, cancel (-${Rewards.FOCUS_CANCEL_PENALTY} XP)",
                     destructive = true,
                     onClick = {
                         confirmFinishEarly = false
-                        vm.action { vm.repository.stopFocus(session.id) }
+                        vm.action { vm.repository.stopFocus(session.id, penalizeXp = true) }
                     },
                     height = 46.dp
                 )
             }
         ) {
+            XpBadge("-${Rewards.FOCUS_CANCEL_PENALTY} XP to ${pref.name}", positive = false)
             Text(
-                "Ending this focus session early awards 0 XP for ${pref.name}. You can pause briefly or keep focusing instead.",
+                "Cancelling this focus or task session early deducts ${Rewards.FOCUS_CANCEL_PENALTY} XP from ${pref.name}. You can pause briefly or keep going to earn full XP.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -450,6 +451,10 @@ fun FocusScreen(
 fun ChatScreen(vm: KinViewModel, pref: UserPreferences, onBack: () -> Unit = {}) {
     val messages by vm.messages.collectAsStateWithLifecycle()
     val companion by vm.companion.collectAsStateWithLifecycle()
+    val xp = companion?.xp ?: 0
+    val stage = Evolution.at(xp)
+    val isEgg = stage == Evolution.EGG
+    val xpToHatch = (Evolution.BABY.threshold - xp).coerceAtLeast(1)
     val list = rememberLazyListState()
     var input by rememberSaveable { mutableStateOf("") }
     var clear by remember { mutableStateOf(false) }
@@ -461,93 +466,127 @@ fun ChatScreen(vm: KinViewModel, pref: UserPreferences, onBack: () -> Unit = {})
                 IconButton(onClick = onBack) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back")
                 }
-                CompanionMedallion(Evolution.at(companion?.xp ?: 0), pref.reducedMotion, size = 46.dp, mood = CreatureMood.WAVING)
+                CompanionMedallion(stage, pref.reducedMotion, size = 46.dp, mood = if (isEgg) CreatureMood.IDLE else CreatureMood.WAVING)
                 Column(Modifier.weight(1f)) {
                     Text(pref.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    StatusPill("Offline companion · guided responses", active = true)
+                    StatusPill(
+                        if (isEgg) "Hatches at ${Evolution.BABY.threshold} XP" else "Offline companion · guided responses",
+                        active = !isEgg
+                    )
                 }
-                IconButton(onClick = { clear = true }, enabled = messages.isNotEmpty()) {
-                    Icon(Icons.Outlined.DeleteOutline, "Delete conversation")
+                if (!isEgg) {
+                    IconButton(onClick = { clear = true }, enabled = messages.isNotEmpty()) {
+                        Icon(Icons.Outlined.DeleteOutline, "Delete conversation")
+                    }
                 }
             }
         }
         HorizontalDivider(color = palette.cardBorder.copy(alpha = 0.7f))
-        LazyColumn(
-            Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
-            state = list,
-            contentPadding = PaddingValues(vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            item {
+        if (isEgg) {
+            Box(
+                Modifier.weight(1f).fillMaxWidth().padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
                 SoftCard {
-                    Text("A small space to breathe", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(
-                        "Tell me what's making it hard to start. I use offline templates, your tasks, and goals to offer gentle next steps. I'm not an AI or a therapist.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    Column(
+                        Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CompanionMedallion(Evolution.EGG, pref.reducedMotion, size = 84.dp, mood = CreatureMood.IDLE)
+                        Text(
+                            "${pref.name} is still an egg",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            "You can't talk to ${pref.name} until it hatches at ${Evolution.BABY.threshold} XP ($xpToHatch XP to go). Complete focus sessions or tasks to help it grow.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                        )
+                        ForestPrimaryButton("Back to sanctuary", onClick = onBack)
+                    }
                 }
             }
-            items(messages, key = { it.id }) { message ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start) {
-                    val shape = if (message.fromUser) RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)
-                        else RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp)
-                    Surface(
-                        Modifier.widthIn(max = 304.dp),
-                        shape = shape,
-                        color = if (message.fromUser) palette.sandContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
-                        border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.75f))
-                    ) {
-                        Column(Modifier.padding(16.dp)) {
-                            Text(
-                                if (message.fromUser) "You" else pref.name,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = if (message.fromUser) palette.sandIcon else MaterialTheme.colorScheme.primary
-                            )
-                            Spacer(Modifier.height(5.dp))
-                            Text(message.text, style = MaterialTheme.typography.bodyMedium)
+        } else {
+            LazyColumn(
+                Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
+                state = list,
+                contentPadding = PaddingValues(vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                item {
+                    SoftCard {
+                        Text("A small space to breathe", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Tell me what's making it hard to start. I use offline templates, your tasks, and goals to offer gentle next steps. I'm not an AI or a therapist.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                items(messages, key = { it.id }) { message ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start) {
+                        val shape = if (message.fromUser) RoundedCornerShape(22.dp, 22.dp, 6.dp, 22.dp)
+                            else RoundedCornerShape(22.dp, 22.dp, 22.dp, 6.dp)
+                        Surface(
+                            Modifier.widthIn(max = 304.dp),
+                            shape = shape,
+                            color = if (message.fromUser) palette.sandContainer else MaterialTheme.colorScheme.surfaceContainerLowest,
+                            border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.75f))
+                        ) {
+                            Column(Modifier.padding(16.dp)) {
+                                Text(
+                                    if (message.fromUser) "You" else pref.name,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (message.fromUser) palette.sandIcon else MaterialTheme.colorScheme.primary
+                                )
+                                Spacer(Modifier.height(5.dp))
+                                Text(message.text, style = MaterialTheme.typography.bodyMedium)
+                            }
                         }
                     }
                 }
             }
-        }
-        Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceBright).padding(horizontal = 16.dp, vertical = 10.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf("Overwhelmed", "Exhausted", "Distracted").forEach { feeling ->
-                    Surface(
-                        onClick = { vm.send("I'm ${feeling.lowercase()}") },
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceContainerLowest,
-                        border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.8f))
-                    ) {
-                        Text(
-                            feeling,
-                            Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+            Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceBright).padding(horizontal = 16.dp, vertical = 10.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("Overwhelmed", "Exhausted", "Distracted").forEach { feeling ->
+                        Surface(
+                            onClick = { vm.send("I'm ${feeling.lowercase()}") },
+                            shape = RoundedCornerShape(999.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.8f))
+                        ) {
+                            Text(
+                                feeling,
+                                Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
-            }
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    input,
-                    { input = it.take(2000) },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("What's on your mind?") },
-                    shape = RoundedCornerShape(24.dp),
-                    maxLines = 4
-                )
-                FilledIconButton(
-                    onClick = { vm.send(input); input = "" },
-                    enabled = input.isNotBlank(),
-                    colors = IconButtonDefaults.filledIconButtonColors(
-                        containerColor = palette.forestStart,
-                        contentColor = Color.White
-                    ),
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(Icons.AutoMirrored.Outlined.Send, "Send message")
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        input,
+                        { input = it.take(2000) },
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("What's on your mind?") },
+                        shape = RoundedCornerShape(24.dp),
+                        maxLines = 4
+                    )
+                    FilledIconButton(
+                        onClick = { vm.send(input); input = "" },
+                        enabled = input.isNotBlank(),
+                        colors = IconButtonDefaults.filledIconButtonColors(
+                            containerColor = palette.forestStart,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier.size(48.dp)
+                    ) {
+                        Icon(Icons.AutoMirrored.Outlined.Send, "Send message")
+                    }
                 }
             }
         }
