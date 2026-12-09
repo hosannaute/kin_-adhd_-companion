@@ -221,4 +221,35 @@ class ScrollSessionTrackerTest {
         assertNotNull(secondCatch)
         assertEquals(2, guard.catchCount)
     }
+
+    @Test fun focusGuardRespectsSelectedAppsWhenMonitorAllAppsIsFalse() {
+        val guard = FocusScrollGuardTracker()
+        val selected = setOf("com.instagram.android")
+        guard.bindSession(5L, 0L)
+        assertNull(guard.onScroll("com.example.docs", 0L, ignoredScroll, monitorAllApps = false, selectedApps = selected))
+        assertNull(guard.onScroll("com.example.docs", 6_000L, ignoredScroll, monitorAllApps = false, selectedApps = selected))
+        assertNull(guard.onScroll("com.example.docs", 15_000L, ignoredScroll, monitorAllApps = false, selectedApps = selected))
+        assertNull(guard.checkAlert(20_000L))
+        assertEquals(0, guard.catchCount)
+
+        assertNull(guard.onScroll("com.instagram.android", 21_000L, ignoredScroll, monitorAllApps = false, selectedApps = selected))
+        assertNull(guard.onScroll("com.instagram.android", 27_000L, ignoredScroll, monitorAllApps = false, selectedApps = selected))
+        val alert = guard.onScroll("com.instagram.android", 34_000L, ignoredScroll, monitorAllApps = false, selectedApps = selected)
+        assertNotNull(alert)
+        assertEquals("com.instagram.android", alert!!.packageName)
+        assertEquals(1, guard.catchCount)
+    }
+
+    @Test fun focusGuardDeactivatesAndResetsWhenFocusSessionUnbinds() {
+        val guard = FocusScrollGuardTracker()
+        guard.bindSession(9L, 0L)
+        guard.onScroll("com.instagram.android", 0L, ignoredScroll)
+        guard.onScroll("com.instagram.android", 6_000L, ignoredScroll)
+        assertNotNull(guard.onScroll("com.instagram.android", 12_500L, ignoredScroll))
+        assertEquals(1, guard.catchCount)
+
+        guard.bindSession(null, 20_000L)
+        assertEquals(0, guard.catchCount)
+        assertNull(guard.checkAlert(35_000L))
+    }
 }

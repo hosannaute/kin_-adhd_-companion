@@ -373,17 +373,31 @@ fun HomeScreen(
                     )
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text("Auto scroll detection", style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium)
-                        if (!accessibilityEnabled) {
-                            Text(
-                                "Tap to enable Accessibility check-ins",
+                        when {
+                            !accessibilityEnabled -> Text(
+                                "Tap to enable focus-mode scroll guard",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        } else if (scrollActive && focus != null) {
-                            Text(
-                                "Focus guard armed · 12s detection",
+                            !companionOpts.scrollDetectionEnabled -> Text(
+                                "Off · tap to manage Focus guard",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            cycle?.phase == "RUNNING" -> Text(
+                                "Paused during scrolling break",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            focus != null -> Text(
+                                "Focus guard active · 12s detection",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
+                            )
+                            else -> Text(
+                                "Standby · turns on automatically in Focus mode",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }

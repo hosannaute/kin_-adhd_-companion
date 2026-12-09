@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import app.kin.KinApplication
 import app.kin.data.*
 import app.kin.domain.ConversationContext
+import app.kin.services.BreakTimerService
 import app.kin.services.Notifications
 import app.kin.services.TimerAlerts
 import app.kin.services.TimerAlertKind
@@ -114,8 +115,12 @@ class KinViewModel(val app: KinApplication) : ViewModel() {
         val current = repository.dao.currentFocus()
         if (current != null) repository.refreshFocus(current.id)
         val active = repository.dao.currentFocus()
-        if (active == null) repository.startFocus(task.minutes, task)
-        else if (active.taskId == taskId && !active.running) repository.resumeFocus(active.id)
-        else if (active.taskId != taskId) error("A focus session is already open. Finish it before switching tasks.")
+        if (active == null) {
+            repository.startFocus(task.minutes, task)
+            BreakTimerService.start(app)
+        } else if (active.taskId == taskId && !active.running) {
+            repository.resumeFocus(active.id)
+            BreakTimerService.start(app)
+        } else if (active.taskId != taskId) error("A focus session is already open. Finish it before switching tasks.")
     }
 }

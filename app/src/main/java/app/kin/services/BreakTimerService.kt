@@ -118,6 +118,13 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     tick()
                 }
             }
+            scope.launch {
+                kotlinx.coroutines.flow.combine(
+                    KinVisibility.resumed,
+                    PipVisibility.visible,
+                    OverlayPreviewService.visible
+                ) { _, _, _ -> Unit }.collect { tick() }
+            }
             scope.launch { while (isActive) { tick(); delay(500) } }
         }
         return START_STICKY
@@ -277,6 +284,11 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         bubbleWidthDp = compactWidth / metrics.density
         bubbleHeightDp = icon / metrics.density
         overlayMaxHeightDp = maxHeight
+        if (attached && root?.isAttachedToWindow != true) {
+            try { root?.let { windows.removeViewImmediate(it) } } catch (_: RuntimeException) { }
+            attached = false; root = null; layoutKey = ""
+            BreakPromptVisibility.release("break-service"); BreakPromptVisibility.releaseModal("break-service")
+        }
         if (root == null) root = object : FrameLayout(this) {
             // ViewGroup may discard ACTION_OUTSIDE before an OnTouchListener sees it.
             // Observe it at dispatch; actual clicks remain with Compose and the other app.
@@ -477,9 +489,6 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 } }
             })
         }
-        if (attached && root?.isAttachedToWindow != true) {
-            try { root?.let { windows.removeViewImmediate(it) } } catch (_: RuntimeException) { }
-            attached = false; layoutKey = ""; BreakPromptVisibility.release("break-service"); BreakPromptVisibility.releaseModal("break-service") }
         val height = when {
             fullModal -> WindowManager.LayoutParams.MATCH_PARENT
             expanded -> WindowManager.LayoutParams.WRAP_CONTENT
@@ -508,31 +517,42 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 windows.addView(root, layout); params = layout; attached = true; layoutKey = key
                 BreakPromptVisibility.acquire("break-service")
                 if (fullModal) BreakPromptVisibility.acquireModal("break-service") else BreakPromptVisibility.releaseModal("break-service")
-            } else if (!dragging && layoutKey != key) {
+            } else if (!dragging && layoutKey != key && root?.isAttachedToWindow == true) {
                 windows.updateViewLayout(root, layout); params = layout; layoutKey = key
                 if (fullModal) BreakPromptVisibility.acquireModal("break-service") else BreakPromptVisibility.releaseModal("break-service")
             }
             windowError = null
         } catch (_: RuntimeException) {
-            hide(); retryAfter = SystemClock.elapsedRealtime() + 2_000
+            hide(); retryAfter = SystemClock.elapsedRealtime() + 1_000L
             windowError = "Android hid the window · retrying without resetting your timer"
         }
     }
     private fun drag(dx: Float, dy: Float) {
         if (expanded || !attached) return
+        val view = root ?: return
+        if (view.isAttachedToWindow != true) return
         val layout = params ?: return
         val metrics = screen(); dragging = true
         layout.x = (layout.x + dx.toInt()).coerceIn(0, (metrics.widthPixels - layout.width).coerceAtLeast(0))
         layout.y = (layout.y + dy.toInt()).coerceIn(0, (metrics.heightPixels - layout.height).coerceAtLeast(0))
-        try { windows.updateViewLayout(root, layout) } catch (_: RuntimeException) { hide() }
+        try { windows.updateViewLayout(view, layout) } catch (_: RuntimeException) {
+            dragging = false
+            hide()
+            retryAfter = SystemClock.elapsedRealtime() + 1_000L
+        }
     }
     private fun constrain() {
         if (!attached || dragging || isFullScreenModal()) return
-        val view = root ?: return; val layout = params ?: return; val metrics = screen()
+        val view = root ?: return
+        if (view.isAttachedToWindow != true) return
+        val layout = params ?: return; val metrics = screen()
         val y = BubblePosition.y(options.verticalFraction, metrics.heightPixels, view.height, (32 * metrics.density).toInt())
         if (layout.y != y) {
             layout.y = y
-            try { windows.updateViewLayout(view, layout) } catch (_: RuntimeException) { hide() }
+            try { windows.updateViewLayout(view, layout) } catch (_: RuntimeException) {
+                hide()
+                retryAfter = SystemClock.elapsedRealtime() + 1_000L
+            }
         }
     }
     private fun dock() {
@@ -558,7 +578,7 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     }
     private fun hide() {
         if (attached) try { root?.let { windows.removeView(it) } } catch (_: RuntimeException) { }
-        attached = false; layoutKey = ""
+        attached = false; root = null; layoutKey = ""
         BreakPromptVisibility.release("break-service")
         BreakPromptVisibility.releaseModal("break-service")
     }

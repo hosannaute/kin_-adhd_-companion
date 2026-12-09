@@ -115,6 +115,9 @@ class PersonalFinishUiTest {
     @Test fun soundSheetUsesOptionsAndPersistsSelectionAcrossRecreation() = runBlocking<Unit> {
         scenario = ActivityScenario.launch(Intent(app,MainActivity::class.java).putExtra("route","more"))
         expect("Make room for you")
+        compose.onNodeWithTag("settings_screen").performScrollToNode(hasText("Timer sounds & alerts"))
+        compose.onNodeWithText("Timer sounds & alerts").performClick()
+        expect("Timers & Sounds")
         compose.onNodeWithTag("settings_screen").performScrollToNode(hasText("Break sound"))
         compose.onNodeWithText("Break sound").performClick()
         expect("Audio file from storage")

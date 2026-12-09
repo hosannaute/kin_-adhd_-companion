@@ -345,17 +345,17 @@ class BreakCycleTest {
     @Test(timeout = 120_000) fun firstOpenShowsPermissionsAndSkippingPersistsAcrossRecreation() = runBlocking<Unit> {
         app.preferences.markPermissionSetupReviewed(false)
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        expect("Set up your companion")
+        expect("Show over other apps")
         compose.onNodeWithText("Allow companion window").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Continue without floating window").performScrollTo().performClick()
+        compose.onNodeWithText("Skip setup for now").performScrollTo().performClick()
         expect("Hello, dreamer")
         assertTrue(app.preferences.permissionSetupReviewed.first())
         scenario!!.recreate()
         expect("Hello, dreamer")
         compose.onNodeWithContentDescription("Settings").performClick()
-        expect("Review permissions and test window")
-        compose.onNodeWithText("Review permissions and test window").performClick()
-        expect("Set up your companion")
+        expect("Review permissions")
+        compose.onNodeWithText("Review permissions").performClick()
+        expect("Show over other apps")
     }
 
     @Test(timeout = 120_000) fun freshInstallReachesHomeFromPermissionSetupWithoutTyping() = runBlocking<Unit> {
@@ -364,23 +364,30 @@ class BreakCycleTest {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         expect("Welcome to your little clearing")
         compose.onNodeWithText("Get started").performScrollTo().performClick()
-        expect("Set up your companion")
-        compose.onNodeWithText("Continue without floating window").performScrollTo().performClick()
+        expect("Show over other apps")
+        compose.onNodeWithText("Next").performScrollTo().performClick()
+        expect("Stay updated with notifications")
+        compose.onNodeWithText("Next step").performScrollTo().performClick()
+        expect("Auto scroll detection")
+        compose.onNodeWithText("Skip for now").performScrollTo().performClick()
+        expect("Keep timers running")
+        compose.onNodeWithText("Continue to KIN").performScrollTo().performClick()
         expect("Hello, dreamer")
         assertTrue(app.preferences.flow.first().onboarded)
+        assertTrue(app.preferences.permissionSetupReviewed.first())
     }
 
     @Test(timeout = 120_000) fun permissionPreviewShowsARealWindowAndReturnsWithoutCreatingATimer() = runBlocking<Unit> {
         appOp("SYSTEM_ALERT_WINDOW", "allow")
         app.preferences.markPermissionSetupReviewed(false)
         scenario = ActivityScenario.launch(MainActivity::class.java)
-        expect("Set up your companion")
+        expect("Show over other apps")
         compose.onNodeWithText("Test window over other apps").performScrollTo().performClick()
         await { OverlayPreviewService.visible.value && nativeText("Your companion window works") }
         assertNull(app.database.dao().currentBreak())
         assertNull(app.database.dao().currentFocus())
         clickWindow("Back to KIN")
-        expect("Set up your companion")
+        expect("Show over other apps")
         await { !OverlayPreviewService.visible.value }
     }
 

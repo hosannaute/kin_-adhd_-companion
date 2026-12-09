@@ -488,7 +488,9 @@ fun BreakCycleHost(
                     dismissedDue = "${value.id}:${value.revision}"
                     if (value.isFocusBreak()) {
                         vm.action {
-                            vm.app.breaks.resumeFocusFromBreak(value.id, value.revision)
+                            if (vm.app.breaks.resumeFocusFromBreak(value.id, value.revision)) {
+                                BreakTimerService.start(vm.app)
+                            }
                             openFocus()
                         }
                     } else {
@@ -564,6 +566,7 @@ fun FocusDurationDialog(vm: KinViewModel, value: BreakSession, revision: Int, on
                             try {
                                 vm.app.timerPreferences.focusChoice(minutes.toInt(), value.taskId)
                                 vm.app.breaks.startFocus(value.id, revision, minutes.toInt())
+                                BreakTimerService.start(vm.app)
                                 onStarted()
                             } catch (e: CancellationException) {
                                 throw e

@@ -69,10 +69,9 @@ data class ScrollDetectorStatus(
 
 /**
  * Offline AccessibilityService that listens strictly to scroll & window-change events
- * (never reading window content) and surfaces a persistent interrupting reminder window:
- * - In idle mode: alerts after continuous scrolling past the user's configured limit.
- * - In Focus Mode (or paused timers): acts as a fast Focus Scroll Guard that interrupts
- *   distracting scrolling right away and lets the user return to focus or take a max 10-min break.
+ * (never reading window content) during Focus mode and surfaces a persistent interrupting
+ * Focus Scroll Guard window when distracting scrolling is detected.
+ * Automatically pauses during timed scrolling breaks and deactivates when focus ends.
  */
 class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedStateRegistryOwner {
     private val registry = LifecycleRegistry(this)
@@ -172,7 +171,7 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                             dismissOverlay()
                         }
                     }
-                    rest?.phase == "DUE" -> {
+                    rest?.phase == "DUE" && rest.isFocusBreak() -> {
                         tracker.resetAll(now)
                         focusGuard.reset(now)
                         pausedBreakGuard.reset(now)
@@ -188,7 +187,7 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                             )
                         }
                     }
-                    rest?.phase == "PAUSED" -> {
+                    rest?.phase == "PAUSED" && rest.isFocusBreak() -> {
                         tracker.resetAll(now)
                         focusGuard.reset(now)
                         if (activeAlertKind != ScrollAlertKind.BREAK_PAUSED &&
@@ -197,7 +196,7 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                             dismissOverlay()
                         }
                     }
-                    focus != null -> {
+                    focus != null && rest == null -> {
                         tracker.resetAll(now)
                         pausedBreakGuard.reset(now)
                         if (activeAlertKind !in listOf(ScrollAlertKind.FOCUS_ACTIVE, ScrollAlertKind.FOCUS_PAUSED) &&
@@ -207,11 +206,11 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                         }
                     }
                     else -> {
+                        // Focus mode is off (idle, completed, or standalone break): deactivate scroll detection.
+                        tracker.resetAll(now)
                         focusGuard.reset(now)
                         pausedBreakGuard.reset(now)
-                        if (activeAlertKind != ScrollAlertKind.IDLE &&
-                            activeAlert?.packageName !in listOf("preview", "preview_focus")
-                        ) {
+                        if (activeAlert?.packageName !in listOf("preview", "preview_focus")) {
                             dismissOverlay()
                         }
                     }
@@ -259,7 +258,7 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
         val now = SystemClock.elapsedRealtime()
 
         when {
-            rest?.phase == "DUE" -> {
+            rest?.phase == "DUE" && rest.isFocusBreak() -> {
                 if (inKinWithoutPip || timerModalHandlesDue()) return
                 if (ev.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED && pkg !in ignoredScrollPackages) {
                     showAlert(
@@ -268,44 +267,42 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                     )
                 }
             }
-            rest?.phase == "PAUSED" -> {
+            rest?.phase == "PAUSED" && rest.isFocusBreak() -> {
                 if (inKinWithoutPip) return
                 if (ev.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                     pausedBreakGuard.onWindowChanged(pkg, now, sessionEndingPackages, passthroughPackages)
                 } else if (ev.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-                    val alert = pausedBreakGuard.onScroll(pkg, now, ignoredScrollPackages)
+                    val excluded = if (options.scrollAllApps) options.scrollExcludedApps else emptySet()
+                    val alert = pausedBreakGuard.onScroll(
+                        packageName = pkg,
+                        nowElapsed = now,
+                        ignoredPackages = ignoredScrollPackages + excluded,
+                        monitorAllApps = options.scrollAllApps,
+                        selectedApps = options.selectedApps
+                    )
                     if (alert != null) showAlert(alert, ScrollAlertKind.BREAK_PAUSED)
                 }
             }
-            focus != null -> {
+            focus != null && rest == null -> {
                 if (inKinWithoutPip) return
                 if (ev.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
                     focusGuard.onWindowChanged(pkg, now, sessionEndingPackages, passthroughPackages)
                 } else if (ev.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-                    val preApproved = options.scrollExcludedApps - options.selectedApps
-                    val alert = focusGuard.onScroll(pkg, now, ignoredScrollPackages + preApproved)
+                    val excluded = if (options.scrollAllApps) options.scrollExcludedApps else emptySet()
+                    val alert = focusGuard.onScroll(
+                        packageName = pkg,
+                        nowElapsed = now,
+                        ignoredPackages = ignoredScrollPackages + excluded,
+                        monitorAllApps = options.scrollAllApps,
+                        selectedApps = options.selectedApps
+                    )
                     if (alert != null) {
                         val kind = if (focus.running) ScrollAlertKind.FOCUS_ACTIVE else ScrollAlertKind.FOCUS_PAUSED
                         showAlert(alert, kind)
                     }
                 }
             }
-            else -> {
-                if (KinVisibility.resumed.value || PipVisibility.visible.value) return
-                if (ev.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
-                    tracker.onWindowChanged(pkg, now, sessionEndingPackages, passthroughPackages)
-                } else if (ev.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
-                    val alert = tracker.onScroll(
-                        packageName = pkg,
-                        nowElapsed = now,
-                        monitorAllApps = options.scrollAllApps,
-                        selectedApps = options.selectedApps,
-                        ignoredPackages = ignoredScrollPackages,
-                        excludedApps = options.scrollExcludedApps
-                    )
-                    if (alert != null) showAlert(alert, ScrollAlertKind.IDLE)
-                }
-            }
+            else -> return
         }
     }
 
@@ -342,7 +339,7 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
             return
         }
         val inKinWithoutPip = KinVisibility.resumed.value && !PipVisibility.visible.value
-        if (rest?.phase == "DUE") {
+        if (rest?.phase == "DUE" && rest.isFocusBreak()) {
             if (!inKinWithoutPip && !timerModalHandlesDue()) {
                 showAlert(
                     ScrollAlert(packageName, (rest.durationMillis / 60_000L).toInt().coerceAtLeast(1), 1),
@@ -353,12 +350,12 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
             return
         }
         when {
-            rest?.phase == "PAUSED" -> {
+            rest?.phase == "PAUSED" && rest.isFocusBreak() -> {
                 if (!inKinWithoutPip) {
                     pausedBreakGuard.checkAlert(now)?.let { showAlert(it, ScrollAlertKind.BREAK_PAUSED) }
                 }
             }
-            focus != null -> {
+            focus != null && rest == null -> {
                 if (!inKinWithoutPip) {
                     focusGuard.checkAlert(now)?.let {
                         val kind = if (focus.running) ScrollAlertKind.FOCUS_ACTIVE else ScrollAlertKind.FOCUS_PAUSED
@@ -367,9 +364,9 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                 }
             }
             else -> {
-                if (!KinVisibility.resumed.value && !PipVisibility.visible.value) {
-                    tracker.checkAlert(now)?.let { showAlert(it, ScrollAlertKind.IDLE) }
-                }
+                tracker.resetAll(now)
+                focusGuard.reset(now)
+                pausedBreakGuard.reset(now)
             }
         }
         updateStatus()
@@ -424,8 +421,7 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
     }.getOrDefault("")
 
     fun triggerPreview() {
-        val mins = options.scrollThresholdMinutes
-        showAlert(ScrollAlert("preview", mins, 25), ScrollAlertKind.IDLE, previewLabel = "your scrolling feed")
+        triggerFocusGuardPreview()
     }
 
     fun triggerFocusGuardPreview() {
@@ -544,7 +540,7 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                                                 )
                                             }
                                         } else {
-                                            val canExclude = kind == ScrollAlertKind.IDLE && options.scrollAllApps && !isPreview
+                                            val canExclude = false
                                             val focusTaskTitle = focusSession?.taskTitle ?: breakSession?.taskTitle ?: "your focus task"
                                             val focusRemMillis by produceState(
                                                 initialValue = focusSession?.let { app.repository.remaining(it) } ?: (20 * 60_000L),
@@ -749,24 +745,22 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
     private fun updateStatus() {
         val rest = activeBreakSession
         val focus = activeFocusSession
-        val active = options.scrollDetectionEnabled && rest?.phase != "RUNNING"
+        val focusActive = focus != null && rest == null
+        val midFocusDueFallback = rest?.phase == "DUE" && rest.isFocusBreak() && !timerModalHandlesDue()
+        val midFocusPaused = rest?.phase == "PAUSED" && rest.isFocusBreak()
+        val active = options.scrollDetectionEnabled && (focusActive || midFocusDueFallback || midFocusPaused)
         status.value = ScrollDetectorStatus(
             connected = true,
             monitoring = active,
             alertVisible = attached,
             message = when {
-                attached -> "Scroll interruption window is showing"
-                !options.scrollDetectionEnabled -> "Accessibility connected · scroll alerts paused"
-                rest?.phase == "RUNNING" -> "Timed scrolling break active · break timer in charge"
-                rest?.phase == "DUE" -> if (timerModalHandlesDue()) "Timed scrolling break active · break timer in charge" else "Break over · scroll guard active"
-                rest?.phase == "PAUSED" -> "Break paused · watching for scrolling"
-                focus != null -> "Focus scroll guard active · catches scrolling fast"
-                options.scrollAllApps -> {
-                    val excludedNote = if (options.scrollExcludedApps.isNotEmpty()) " (${options.scrollExcludedApps.size} excluded)" else ""
-                    "Active · interrupts after ${options.scrollThresholdMinutes} min$excludedNote"
-                }
-                options.selectedApps.isEmpty() -> "Choose apps below or turn on Detect across all apps"
-                else -> "Active · ${options.selectedApps.size} apps · ${options.scrollThresholdMinutes} min limit"
+                attached -> "Focus scroll alert window is showing"
+                !options.scrollDetectionEnabled -> "Accessibility connected · Focus scroll guard off"
+                rest?.phase == "RUNNING" -> "Scrolling break active · scroll detection paused"
+                midFocusDueFallback -> "Break over · guiding you back to focus"
+                midFocusPaused -> "Mid-focus break paused · watching for scrolling"
+                focusActive -> "Active · Focus scroll guard armed"
+                else -> "Standby · activates automatically in Focus mode"
             }
         )
     }

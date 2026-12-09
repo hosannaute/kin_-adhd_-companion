@@ -221,14 +221,16 @@ class FocusScrollGuardTracker {
     fun onScroll(
         packageName: String,
         nowElapsed: Long,
-        ignoredPackages: Set<String> = emptySet()
+        ignoredPackages: Set<String> = emptySet(),
+        monitorAllApps: Boolean = true,
+        selectedApps: Set<String> = emptySet()
     ): ScrollAlert? {
         if (packageName in sessionAllowedPackages) return null
         val alert = tracker.onScroll(
             packageName = packageName,
             nowElapsed = nowElapsed,
-            monitorAllApps = true,
-            selectedApps = emptySet(),
+            monitorAllApps = monitorAllApps,
+            selectedApps = selectedApps,
             ignoredPackages = ignoredPackages,
             excludedApps = sessionAllowedPackages
         )

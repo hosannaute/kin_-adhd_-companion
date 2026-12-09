@@ -54,7 +54,12 @@ fun TimerAlertSettings(vm: KinViewModel, pref: UserPreferences, notificationsEna
         catch (_: RuntimeException) { vm.reportError("Open Android Settings → Apps → KIN → Notifications to review sounds.") }
     }
     SoftCard {
-        Text("Timer alerts", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Text(
+            "ALERT SOUNDS",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold
+        )
         Text("Choose a sound for each timer. The countdown stays silent.", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         ChoiceList("Alert mode", pref.alertMode.label, AlertMode.entries.map { it.name to it.label }) {
             vm.action { vm.app.preferences.setAlertMode(AlertMode.valueOf(it)) }
@@ -86,7 +91,7 @@ fun TimerAlertSettings(vm: KinViewModel, pref: UserPreferences, notificationsEna
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TimerAlertKind.entries.forEach { kind ->
                 SanctuaryOutlinedButton(
-                    label = if (kind == TimerAlertKind.BREAK) "Test break alert" else "Test focus alert",
+                    label = if (kind == TimerAlertKind.BREAK) "Test break sound" else "Test focus sound",
                     leadingIcon = Icons.AutoMirrored.Outlined.VolumeUp,
                     enabled = notificationsEnabled && !busy,
                     onClick = { vm.action { TimerAlerts.preview(context, kind) } },

@@ -51,13 +51,19 @@ class OfflineReleaseUiTest {
         scenario!!.onActivity { vm=ViewModelProvider(it)[KinViewModel::class.java] }
     }
     private fun reveal(matcher: SemanticsMatcher) { compose.onNodeWithTag("settings_screen").performScrollToNode(matcher) }
+    private fun openCategory(title: String) {
+        reveal(hasText(title))
+        compose.onNodeWithText(title).performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("settings_screen").fetchSemanticsNodes(atLeastOneRootRequired=false).isNotEmpty() }
+    }
     private fun choose(label: String,id: String) {
         reveal(hasTestTag("choice:$label"));compose.onNodeWithTag("choice:$label").performScrollTo().assertIsDisplayed().performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("option:$label:$id").fetchSemanticsNodes(atLeastOneRootRequired=false).isNotEmpty() }
         compose.onNodeWithTag("option:$label:$id").performClick()
     }
     @Test fun listChoicesPersistAcrossActivityRecreationWithoutTyping()=runBlocking<Unit> {
-        launch();choose("Alert mode","SILENT");choose("Reminder wording","FIRM")
+        launch();openCategory("Timer sounds & alerts")
+        choose("Alert mode","SILENT");choose("Reminder wording","FIRM")
         choose("Break snooze length","10");choose("Break snooze limit","1")
         compose.waitUntil(15_000) { runBlocking { app.preferences.flow.first().let { it.alertMode==AlertMode.SILENT && it.reminderStyle==ReminderStyle.FIRM && it.snoozeMinutes==10 && it.snoozeLimit==1 } } }
         scenario!!.recreate()
@@ -67,7 +73,7 @@ class OfflineReleaseUiTest {
     private suspend fun prepareRestore() {
         file.writeBytes(app.backups.export())
         app.repository.saveTask(Task(title="Keep my current task"))
-        launch();reveal(hasText("Backup and restore"))
+        launch();openCategory("Backup & restore");reveal(hasText("Backup and restore"))
         scenario!!.onActivity { vm.readBackup(Uri.fromFile(file)) }
         compose.waitUntil(30_000) { vm.backupDraft.value!=null && !vm.backupBusy.value }
         compose.onNodeWithText("Restore this backup?").assertIsDisplayed()
@@ -92,5 +98,22 @@ class OfflineReleaseUiTest {
         compose.waitUntil(20_000) { runBlocking { app.database.dao().currentBreak()!=null } }
         assertEquals(60_000L,app.database.dao().currentBreak()!!.durationMillis)
         assertFalse(app.database.dao().allTasks().single().completed)
+    }
+    @Test fun settingsCategoriesNavigateAndReturnToHub()=runBlocking<Unit> {
+        launch()
+        openCategory("Scroll detection")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Scroll Guard & Floating").fetchSemanticsNodes(atLeastOneRootRequired=false).isNotEmpty() }
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Make room for you").fetchSemanticsNodes(atLeastOneRootRequired=false).isNotEmpty() }
+
+        openCategory("Timer sounds & alerts")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Timers & Sounds").fetchSemanticsNodes(atLeastOneRootRequired=false).isNotEmpty() }
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Make room for you").fetchSemanticsNodes(atLeastOneRootRequired=false).isNotEmpty() }
+
+        openCategory("Companion profile")
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Companion & Privacy").fetchSemanticsNodes(atLeastOneRootRequired=false).isNotEmpty() }
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithText("Make room for you").fetchSemanticsNodes(atLeastOneRootRequired=false).isNotEmpty() }
     }
 }

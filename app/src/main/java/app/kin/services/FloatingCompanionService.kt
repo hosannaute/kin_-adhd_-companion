@@ -6,8 +6,10 @@ import android.content.Intent
 import android.content.ActivityNotFoundException
 import android.content.res.Configuration
 import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
 import android.os.*
 import android.provider.Settings
+import android.util.DisplayMetrics
 import android.view.*
 import android.widget.FrameLayout
 import androidx.compose.runtime.*
@@ -38,9 +40,13 @@ class FloatingCompanionService : Service(), LifecycleOwner, SavedStateRegistryOw
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val app get() = application as KinApplication
     private lateinit var windows: WindowManager
+    private var windowContext: Context? = null
     private var root: FrameLayout? = null
     private var attached = false
     private var activated = false
+    private var positionLoaded = false
+    private var retryAfter = 0L
+    private var windowError: String? = null
     private var pausedUntil = 0L
     private var nextUsagePoll = 0L
     private var options = CompanionModeOptions()
@@ -65,6 +71,13 @@ class FloatingCompanionService : Service(), LifecycleOwner, SavedStateRegistryOw
         savedState.performAttach(); savedState.performRestore(null)
         registry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         windows = getSystemService(WindowManager::class.java)
+        if (Build.VERSION.SDK_INT >= 30) {
+            windowContext = runCatching {
+                val dm = getSystemService(DisplayManager::class.java)
+                createDisplayContext(dm.getDisplay(Display.DEFAULT_DISPLAY))
+                    .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+            }.getOrNull()
+        }
         poller = UsagePoller(this, tracker)
     }
 
@@ -76,7 +89,7 @@ class FloatingCompanionService : Service(), LifecycleOwner, SavedStateRegistryOw
                 pausedUntil = SystemClock.elapsedRealtime() + 15 * 60_000L
                 poller.reset(); expanded = false; hide()
                 status.value = FloatingStatus(true, false, "Paused for 15 minutes")
-                return START_NOT_STICKY
+                return START_STICKY
             }
         }
         if (!Settings.canDrawOverlays(this)) {
@@ -102,8 +115,12 @@ class FloatingCompanionService : Service(), LifecycleOwner, SavedStateRegistryOw
                             val changed = mode.monitorUsage != options.monitorUsage ||
                                 mode.selectedApps != options.selectedApps || mode.thresholdMinutes != options.thresholdMinutes
                             options = mode; prefs = preference
+                            if (!positionLoaded) {
+                                layout.x = mode.x
+                                layout.y = mode.y
+                                positionLoaded = true
+                            }
                             if (changed) { tracker = UsageSessionTracker(mode.thresholdMinutes * 60_000L); poller = UsagePoller(this@FloatingCompanionService, tracker); nextUsagePoll = 0 }
-                            if (root == null) { layout.x = mode.x; layout.y = mode.y; createView() }
                             tick()
                         }
                 } catch (_: java.io.IOException) {
@@ -112,9 +129,15 @@ class FloatingCompanionService : Service(), LifecycleOwner, SavedStateRegistryOw
                 }
             }
             scope.launch { app.database.dao().companion().collect { stage = Evolution.at(it?.xp ?: 0) } }
-            scope.launch { while (isActive) { delay(15_000); tick() } }
+            scope.launch {
+                ScrollDetectorService.status
+                    .map { it.alertVisible }
+                    .distinctUntilChanged()
+                    .collect { tick() }
+            }
+            scope.launch { while (isActive) { delay(1_500L); tick() } }
         } else { pausedUntil = 0; tick() }
-        return START_NOT_STICKY
+        return START_STICKY
     }
 
     private fun createView() {
@@ -157,8 +180,16 @@ class FloatingCompanionService : Service(), LifecycleOwner, SavedStateRegistryOw
                 breakPrompt -> "Break reminder is visible · floating companion resting"; else -> "Resting while your screen is locked or off" })
             return
         }
+        if (attached && root?.isAttachedToWindow != true) {
+            try { root?.let { windows.removeViewImmediate(it) } } catch (_: RuntimeException) { }
+            attached = false
+            root = null
+        }
         if (!attached) show()
-        if (!attached) return
+        if (!attached) {
+            status.value = FloatingStatus(true, false, windowError ?: "Floating companion is reconnecting…")
+            return
+        }
         val granted = UsageAccess.granted(this)
         status.value = FloatingStatus(true, true, when {
             plannedBreak -> "Floating companion is on · planned break timer controls reminders"
@@ -201,26 +232,69 @@ class FloatingCompanionService : Service(), LifecycleOwner, SavedStateRegistryOw
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
         } catch (_: ActivityNotFoundException) { bubble = "Open KIN to return to your goals." }
     }
-    private fun show() {
-        val view = root ?: return
-        try {
-            windows.addView(view, layout); attached = true
-            view.post { constrainPosition() }
-        } catch (_: RuntimeException) { stopSelf() }
-    }
-    private fun hide() {
-        if (attached) {
-            try { root?.let { windows.removeView(it) } } catch (_: IllegalArgumentException) { /* Android already removed it. */ }
-            attached = false
+    @Suppress("DEPRECATION")
+    private fun screen(): DisplayMetrics {
+        val dm = DisplayMetrics()
+        dm.setTo(resources.displayMetrics)
+        if (Build.VERSION.SDK_INT >= 30) {
+            runCatching {
+                val wm = (windowContext?.getSystemService(WindowManager::class.java) ?: windows).currentWindowMetrics
+                val insets = wm.windowInsets.getInsetsIgnoringVisibility(
+                    WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+                )
+                dm.widthPixels = (wm.bounds.width() - insets.left - insets.right).coerceAtLeast(1)
+                dm.heightPixels = (wm.bounds.height() - insets.top - insets.bottom).coerceAtLeast(1)
+            }.onFailure {
+                windows.defaultDisplay.getMetrics(dm)
+            }
+        } else {
+            windows.defaultDisplay.getMetrics(dm)
         }
+        return dm
     }
-    private fun constrainPosition() {
+    private fun show() {
+        if (SystemClock.elapsedRealtime() < retryAfter) return
+        if (root == null) createView()
         val view = root ?: return
-        val metrics = resources.displayMetrics
+        val metrics = screen()
         val margin = (32 * metrics.density).toInt()
         layout.x = layout.x.coerceIn(0, (metrics.widthPixels - view.width).coerceAtLeast(0))
         layout.y = layout.y.coerceIn(margin, (metrics.heightPixels - view.height - margin).coerceAtLeast(margin))
-        if (attached) try { windows.updateViewLayout(view, layout) } catch (_: RuntimeException) { stopSelf() }
+        try {
+            windows.addView(view, layout)
+            attached = true
+            windowError = null
+            view.post { constrainPosition() }
+        } catch (_: RuntimeException) {
+            hide()
+            retryAfter = SystemClock.elapsedRealtime() + 1_500L
+            windowError = "Android hid the floating companion · retrying"
+        }
+    }
+    private fun hide() {
+        if (attached) {
+            try { root?.let { windows.removeView(it) } }
+            catch (_: IllegalArgumentException) { /* Android already removed it. */ }
+            catch (_: RuntimeException) { /* Ignore transient removal failures while reconnecting. */ }
+            attached = false
+        }
+        root = null
+    }
+    private fun constrainPosition() {
+        if (!attached) return
+        val view = root ?: return
+        if (view.isAttachedToWindow != true) return
+        val metrics = screen()
+        val margin = (32 * metrics.density).toInt()
+        layout.x = layout.x.coerceIn(0, (metrics.widthPixels - view.width).coerceAtLeast(0))
+        layout.y = layout.y.coerceIn(margin, (metrics.heightPixels - view.height - margin).coerceAtLeast(margin))
+        try {
+            windows.updateViewLayout(view, layout)
+        } catch (_: RuntimeException) {
+            hide()
+            retryAfter = SystemClock.elapsedRealtime() + 1_500L
+            windowError = "Android hid the floating companion · retrying"
+        }
     }
 
     private fun notification(): Notification {

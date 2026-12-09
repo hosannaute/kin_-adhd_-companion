@@ -7,26 +7,31 @@ import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.*
@@ -35,7 +40,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kin.R
 import app.kin.features.KinViewModel
 import app.kin.services.*
-import kotlinx.coroutines.flow.first
 
 @Composable
 fun ScrollAccessibilityDisclosureDialog(
@@ -96,30 +100,75 @@ fun ScrollAccessibilityDisclosureDialog(
     }
 }
 
+private enum class PermissionStep(
+    val shortTitle: String,
+    @DrawableRes val artRes: Int
+) {
+    OVERLAY("Show over other apps", R.drawable.art_perm_overlay),
+    NOTIFICATIONS("Enable Notifications", R.drawable.art_perm_notifications),
+    SCROLL_DETECTION("Auto scroll detection", R.drawable.art_perm_scroll),
+    BATTERY("Keep timers running", R.drawable.art_perm_battery)
+}
+
 @Composable
-private fun StepNumberBadge(number: Int) {
-    val palette = KinPalette.current
-    Box(
-        Modifier
-            .size(28.dp)
-            .clip(CircleShape)
-            .background(Brush.linearGradient(listOf(palette.forestStart, palette.forestEnd))),
-        contentAlignment = Alignment.Center
+private fun StepBadgePill(
+    label: String,
+    containerColor: Color,
+    contentColor: Color
+) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = containerColor
     ) {
         Text(
-            number.toString(),
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = Color.White
+            label,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = contentColor
         )
     }
 }
 
 @Composable
+private fun PermissionStatusBox(
+    icon: ImageVector,
+    iconTint: Color,
+    text: String
+) {
+    val palette = KinPalette.current
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.85f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            Modifier.padding(14.dp),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Icon(icon, null, tint = iconTint, modifier = Modifier.padding(top = 1.dp).size(19.dp))
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+    }
+}
+
+@Composable
 fun PermissionSetupScreen(vm: KinViewModel, onBack: (() -> Unit)? = null, onDone: () -> Unit) {
-    BackHandler(enabled = onBack != null) { onBack?.invoke() }
+    var step by rememberSaveable { mutableIntStateOf(0) }
+    BackHandler(enabled = step > 0 || onBack != null) {
+        if (step > 0) step -= 1 else onBack?.invoke()
+    }
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val palette = KinPalette.current
+    val pref by vm.preferences.collectAsStateWithLifecycle()
+    val companionName = pref?.name ?: "Lumi"
     val activeBreak by vm.activeBreak.collectAsStateWithLifecycle()
     val activeFocus by vm.focus.collectAsStateWithLifecycle()
     var overlay by remember { mutableStateOf(Settings.canDrawOverlays(context)) }
@@ -128,161 +177,338 @@ fun PermissionSetupScreen(vm: KinViewModel, onBack: (() -> Unit)? = null, onDone
     var scrollAccess by remember { mutableStateOf(ScrollDetectorService.isEnabled(context)) }
     var showScrollDisclosure by remember { mutableStateOf(false) }
     var notice by remember { mutableStateOf<String?>(null) }
-    val grant = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { notifications = Notifications.allowed(context) }
-    fun open(intent: Intent) { try { context.startActivity(intent) } catch (_: RuntimeException) { notice = "Open your phone's Settings → Apps → KIN to change this permission." } }
+    val grant = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        notifications = Notifications.allowed(context)
+    }
+    fun open(intent: Intent) {
+        try {
+            notice = null
+            context.startActivity(intent)
+        } catch (_: RuntimeException) {
+            notice = "Open your phone's Settings → Apps → KIN to change this permission."
+        }
+    }
     DisposableEffect(lifecycle) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                overlay = Settings.canDrawOverlays(context); notifications = Notifications.allowed(context)
+                overlay = Settings.canDrawOverlays(context)
+                notifications = Notifications.allowed(context)
                 battery = context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName)
                 scrollAccess = ScrollDetectorService.isEnabled(context)
             }
         }
-        lifecycle.addObserver(observer); onDispose { lifecycle.removeObserver(observer) }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
     }
-    LaunchedEffect(Unit) {
-        if (Build.VERSION.SDK_INT >= 33 && !notifications && !vm.app.preferences.notificationPromptAttempted.first()) {
-            vm.app.preferences.markNotificationPromptAttempted()
-            grant.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-        }
-    }
+
+    val currentStep = PermissionStep.entries[step.coerceIn(0, PermissionStep.entries.lastIndex)]
+    val progress = (currentStep.ordinal + 1) * 0.25f
+    val percent = (currentStep.ordinal + 1) * 25
+
     Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        Modifier
+            .fillMaxSize()
+            .safeDrawingPadding()
+            .padding(horizontal = 20.dp, vertical = 14.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (onBack != null) {
-                IconButton(onClick = onBack) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (step > 0 || onBack != null) {
+                IconButton(
+                    onClick = {
+                        notice = null
+                        if (step > 0) step -= 1 else onBack?.invoke()
+                    }
+                ) {
                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(R.string.back))
                 }
             }
-            Column(Modifier.weight(1f)) {
-                Text("Set up your companion", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    "So KIN can bring you back when your scrolling break ends.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+            Text(
+                "Step ${currentStep.ordinal + 1} of 4 · ${currentStep.shortTitle}",
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                "$percent%",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.Medium
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        LinearProgressIndicator(
+            progress = { progress },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(6.dp)
+                .clip(RoundedCornerShape(999.dp)),
+            color = palette.forestStart,
+            trackColor = palette.cardBorder
+        )
+        Spacer(Modifier.height(16.dp))
+
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            Surface(
+                shape = RoundedCornerShape(24.dp),
+                border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.85f)),
+                color = palette.sandContainer.copy(alpha = 0.45f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Image(
+                    painter = painterResource(currentStep.artRes),
+                    contentDescription = currentStep.shortTitle,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(184.dp)
                 )
             }
-        }
-        SoftCard {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StepNumberBadge(1)
-                Text("Show over other apps", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                StatusPill(if (overlay) "Allowed" else "Off", active = overlay)
-            }
-            Text(
-                if (overlay) "Allowed · the countdown and large reminder can appear over other apps."
-                else "Needed for the floating countdown, focus congratulations window, and large return-to-task window.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            SanctuaryOutlinedButton(
-                label = if (overlay) "Manage companion window" else "Allow companion window",
-                onClick = { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri())) },
-                height = 46.dp
-            )
-        }
-        SoftCard {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StepNumberBadge(2)
-                Text("Notifications", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                StatusPill(if (notifications) "Allowed" else "Off", active = notifications)
-            }
-            Text(
-                if (notifications) "Allowed · timer controls and backup reminders are available."
-                else "Off · enable these for backup reminders and timer controls.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            SanctuaryOutlinedButton(
-                label = "Notification permission",
-                onClick = {
-                    if (Build.VERSION.SDK_INT >= 33 && !notifications) {
-                        vm.action { vm.app.preferences.markNotificationPromptAttempted() }
-                        grant.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                    } else open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
-                },
-                height = 46.dp
-            )
-            TextButton(onClick = { open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) }) {
-                Text("Open notification settings")
-            }
-        }
-        SoftCard {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StepNumberBadge(3)
-                Text("Auto scroll detection", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                StatusPill(if (scrollAccess) "Enabled" else "Optional", active = scrollAccess)
-            }
-            Text(
-                if (scrollAccess) "Enabled · KIN will pop up a reminder window if you scroll past your chosen limit."
-                else "Optional · enable KIN Auto Scroll Detection in Accessibility settings to pop up a window when you've been scrolling for more than 10 minutes. 100% offline, never reads screen text.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            SanctuaryOutlinedButton(
-                label = if (scrollAccess) "Manage scroll detection" else "Enable auto scroll detection",
-                onClick = {
-                    if (scrollAccess) open(ScrollDetectorService.settingsIntent())
-                    else showScrollDisclosure = true
-                },
-                height = 46.dp
-            )
-        }
-        SoftCard {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                StepNumberBadge(4)
-                Text("Keep timers running", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                StatusPill(if (battery) "Unrestricted" else "Check", active = battery)
-            }
-            TecnoBatteryHint()
-            Text(
-                if (battery) "Battery restrictions are relaxed for KIN."
-                else "Some phones stop background timers. In KIN's battery settings, allow background activity or choose Unrestricted if available.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            SanctuaryOutlinedButton(
-                label = "Open KIN battery settings",
-                onClick = { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) },
-                height = 46.dp
-            )
-        }
-        if (overlay) {
-            SandSecondaryButton(
-                label = "Test window over other apps",
-                leadingIcon = Icons.AutoMirrored.Outlined.OpenInNew,
-                enabled = activeBreak == null && activeFocus == null,
-                onClick = {
-                    if (OverlayPreviewService.start(context)) open(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
-                    else notice = "Couldn't start the window test. Check the permission and try again."
+
+            when (currentStep) {
+                PermissionStep.OVERLAY -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Show over other apps",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        StepBadgePill(
+                            label = "Required for reminders",
+                            containerColor = palette.sandContainer,
+                            contentColor = palette.sandIcon
+                        )
+                    }
+                    Text(
+                        "Allows the floating countdown and large break reminders to appear over other apps so $companionName can keep you on track.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    PermissionStatusBox(
+                        icon = if (overlay) Icons.Outlined.CheckCircle else Icons.Outlined.Layers,
+                        iconTint = if (overlay) palette.forestStart else MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = if (overlay) "Allowed · the countdown and large reminder can appear over other apps."
+                        else "Off · needed for the floating companion, timer bubble, and break reminders."
+                    )
+                    ForestPrimaryButton(
+                        label = if (overlay) "Manage companion window" else "Allow companion window",
+                        onClick = { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, "package:${context.packageName}".toUri())) },
+                        height = 50.dp
+                    )
+                    if (overlay) {
+                        SandSecondaryButton(
+                            label = "Test window over other apps",
+                            leadingIcon = Icons.AutoMirrored.Outlined.OpenInNew,
+                            enabled = activeBreak == null && activeFocus == null,
+                            onClick = {
+                                if (OverlayPreviewService.start(context)) open(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME))
+                                else notice = "Couldn't start the window test. Check the permission and try again."
+                            },
+                            height = 48.dp
+                        )
+                        if (activeBreak != null || activeFocus != null) {
+                            Text(
+                                "Finish the current timer before opening a sample window.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    notice?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    SanctuaryOutlinedButton(
+                        label = "Next",
+                        onClick = { notice = null; step = 1 },
+                        height = 48.dp
+                    )
+                    TextButton(
+                        onClick = onDone,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Skip setup for now", fontWeight = FontWeight.Medium)
+                    }
                 }
-            )
-            if (activeBreak != null || activeFocus != null) {
-                Text("Finish the current timer before opening a sample window.", style = MaterialTheme.typography.bodySmall)
+
+                PermissionStep.NOTIFICATIONS -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Stay updated with notifications",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        StepBadgePill(
+                            label = "Recommended",
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    Text(
+                        "Get gentle break reminders, timer controls, and backup check-ins so your timers always reach you.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    PermissionStatusBox(
+                        icon = if (notifications) Icons.Outlined.CheckCircle else Icons.Outlined.Notifications,
+                        iconTint = if (notifications) palette.forestStart else MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = if (notifications) "Allowed · timer controls and backup reminders are available."
+                        else "Notification permission · enable for timer controls and backup reminders."
+                    )
+                    ForestPrimaryButton(
+                        label = "Allow notifications",
+                        onClick = {
+                            notice = null
+                            if (Build.VERSION.SDK_INT >= 33 && !notifications) {
+                                vm.action { vm.app.preferences.markNotificationPromptAttempted() }
+                                grant.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName))
+                            }
+                        },
+                        height = 50.dp
+                    )
+                    SanctuaryOutlinedButton(
+                        label = "Open notification settings",
+                        onClick = { open(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)) },
+                        height = 48.dp
+                    )
+                    notice?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    SanctuaryOutlinedButton(
+                        label = "Next step",
+                        onClick = { notice = null; step = 2 },
+                        height = 48.dp
+                    )
+                }
+
+                PermissionStep.SCROLL_DETECTION -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Auto scroll detection",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        StepBadgePill(
+                            label = "Optional · 100% offline & private",
+                            containerColor = palette.stonePill,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        "Enable KIN in Accessibility settings to gently catch doomscrolling during Focus mode. It pauses during scrolling breaks and turns off automatically when your focus task finishes.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    PermissionStatusBox(
+                        icon = if (scrollAccess) Icons.Outlined.CheckCircle else Icons.Outlined.Shield,
+                        iconTint = if (scrollAccess) palette.forestStart else MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = if (scrollAccess) "Enabled · Focus scroll guard is ready on your device."
+                        else "100% offline · never reads screen text, messages, or passwords — fully private on your device."
+                    )
+                    ForestPrimaryButton(
+                        label = if (scrollAccess) "Manage scroll detection" else "Enable auto scroll detection",
+                        onClick = {
+                            notice = null
+                            if (scrollAccess) open(ScrollDetectorService.settingsIntent())
+                            else showScrollDisclosure = true
+                        },
+                        height = 50.dp
+                    )
+                    notice?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    if (scrollAccess) {
+                        SanctuaryOutlinedButton(
+                            label = "Next step",
+                            onClick = { notice = null; step = 3 },
+                            height = 48.dp
+                        )
+                    } else {
+                        TextButton(
+                            onClick = { notice = null; step = 3 },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("Skip for now", fontWeight = FontWeight.Medium)
+                        }
+                    }
+                }
+
+                PermissionStep.BATTERY -> {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            "Keep timers running",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        StepBadgePill(
+                            label = "Battery Optimization",
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    Text(
+                        "Some phones stop background timers or hide floating companions. Setting KIN's battery activity to Unrestricted ensures your companion stays with you.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, palette.cardBorder.copy(alpha = 0.85f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    if (battery) Icons.Outlined.CheckCircle else Icons.Outlined.Info,
+                                    null,
+                                    tint = if (battery) palette.forestStart else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 1.dp).size(19.dp)
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        if (battery) "Battery restrictions are relaxed for KIN."
+                                        else "On Tecno, HiOS, Xiaomi, Samsung, and other devices, allow background activity or check Phone Master / Battery Lab.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    TecnoBatteryHint()
+                                }
+                            }
+                            ForestPrimaryButton(
+                                label = "Open battery settings",
+                                onClick = { open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${context.packageName}".toUri())) },
+                                height = 46.dp
+                            )
+                        }
+                    }
+                    notice?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+                    ForestPrimaryButton(
+                        label = "Continue to KIN",
+                        onClick = onDone,
+                        height = 50.dp
+                    )
+                    Text(
+                        "You're all set! You can adjust these in Settings anytime.",
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
-            Text(
-                "This opens your home screen, then shows a sample reminder. It does not start a break or change your tasks.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Spacer(Modifier.height(8.dp))
         }
-        Text(
-            if (overlay) "Ready for floating break reminders." else "Window permission is off. You can continue, but reminders will only appear inside KIN or in notifications.",
-            fontWeight = FontWeight.Medium
-        )
-        notice?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        ForestPrimaryButton(
-            label = if (overlay) "Continue to KIN" else "Continue without floating window",
-            onClick = onDone
-        )
-        Text(
-            "You can revisit this setup in Settings anytime.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
     }
+
     if (showScrollDisclosure) {
         ScrollAccessibilityDisclosureDialog(
             onDismiss = { showScrollDisclosure = false },

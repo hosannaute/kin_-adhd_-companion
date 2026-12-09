@@ -1085,7 +1085,10 @@ fun CantStartDialog(vm: KinViewModel, onDismiss: () -> Unit, onFocus: () -> Unit
                 label = if (it == Feeling.TIRED) "Try five gentle minutes" else "Try two minutes",
                 onClick = {
                     vm.action {
-                        if (vm.repository.dao.currentFocus() == null) vm.repository.startFocus(if (it == Feeling.TIRED) 5 else 2, task)
+                        if (vm.repository.dao.currentFocus() == null) {
+                            vm.repository.startFocus(if (it == Feeling.TIRED) 5 else 2, task)
+                            app.kin.services.BreakTimerService.start(vm.app)
+                        }
                         onDismiss(); onFocus()
                     }
                 }
