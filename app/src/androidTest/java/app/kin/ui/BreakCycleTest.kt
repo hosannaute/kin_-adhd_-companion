@@ -283,7 +283,7 @@ class BreakCycleTest {
         assertEquals(paused.id,app.database.dao().currentFocus()!!.id)
         clickWindow("Finish early")
         await { nativeText("Are you sure?") }
-        clickWindow("Yes, finish early")
+        clickWindow("Yes, finish early (-10 XP)")
         await { !BreakTimerService.status.value.running }
         assertFalse(app.database.dao().session(paused.id)!!.completed)
     }
