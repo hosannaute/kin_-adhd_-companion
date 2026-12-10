@@ -27,8 +27,13 @@ import java.util.UUID
 
 enum class PipAvailability { AVAILABLE, DISABLED, UNSUPPORTED }
 private enum class TimerAction { PAUSE, RESUME, STOP }
-data class PipFocusState(val session: FocusSession? = null, val remainingMillis: Long = 0,
-                         val availability: PipAvailability = PipAvailability.UNSUPPORTED, val message: String? = null)
+data class PipFocusState(
+    val session: FocusSession? = null,
+    val remainingMillis: Long = 0,
+    val availability: PipAvailability = PipAvailability.UNSUPPORTED,
+    val message: String? = null,
+    val pauseRemainingMillis: Long? = null
+)
 
 /** Activity-scoped: PiP is paused but STARTED, so timer collection must not require RESUMED. */
 class FocusPipController(private val activity: ComponentActivity, private val app: KinApplication,
@@ -73,20 +78,37 @@ class FocusPipController(private val activity: ComponentActivity, private val ap
         activity.lifecycleScope.launch {
             activity.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 try {
-                    combine(repository.dao.activeFocus(), _compact) { active, compact -> active to compact }
-                        .collectLatest { (active, compact) ->
+                    combine(
+                        repository.dao.activeFocus(),
+                        repository.dao.activeBreak(),
+                        _compact
+                    ) { active, activeBreak, compact -> Triple(active, activeBreak, compact) }
+                        .collectLatest { (active, activeBreak, compact) ->
                             val selected = if (compact && boundSessionId != null && active?.id != boundSessionId)
                                 repository.dao.session(boundSessionId!!) else active
                             if (selected == null) {
-                                _state.value = _state.value.copy(session = null, remainingMillis = 0)
+                                _state.value = _state.value.copy(session = null, remainingMillis = 0, pauseRemainingMillis = null)
                                 updateActions()
                             } else while (currentCoroutineContext().isActive) {
                                 val remaining = repository.remaining(selected)
-                                _state.value = _state.value.copy(session = selected, remainingMillis = remaining)
+                                val manualPause = !selected.ended && !selected.running &&
+                                    activeBreak?.takeIf {
+                                        it.phase in listOf("RUNNING", "PAUSED", "DUE") && it.focusSessionId == selected.id
+                                    } == null
+                                val pauseRemaining = if (manualPause) repository.pauseRemaining(selected) else null
+                                _state.value = _state.value.copy(
+                                    session = selected,
+                                    remainingMillis = remaining,
+                                    pauseRemainingMillis = pauseRemaining
+                                )
                                 updateActions()
                                 if (selected.running && !selected.ended && remaining == 0L) {
                                     repository.refreshFocus(selected.id)
                                     break // Room emits the ended session; XP is guarded by its transaction.
+                                }
+                                if (manualPause && pauseRemaining == 0L) {
+                                    repository.refreshFocus(selected.id)
+                                    break // Room emits the auto-resumed session.
                                 }
                                 if (selected.ended) break
                                 delay(250)

@@ -27,10 +27,11 @@ object BreakPolicy {
     fun focusScrollGuardMessage(task: String, appLabel: String, catches: Int, isPaused: Boolean): String {
         val where = if (appLabel.isBlank()) "another app" else appLabel
         return when {
-            isPaused -> "Your timer for $task is paused while you're scrolling in $where. Go back to work now or you'll lose ${Rewards.FOCUS_CANCEL_PENALTY} XP if you continue scrolling or cancel — or take a capped 10-minute scrolling break."
+            catches >= 3 && isPaused -> "You kept scrolling in $where while $task is paused, so -${Rewards.SCROLL_DRIFT_PENALTY} XP was deducted. Quick pause is for errands (max ${FocusClock.MAX_PAUSE_MINUTES} min), not scrolling — go back to work now to protect the rest of your XP."
+            catches >= 3 -> "You kept scrolling in $where while $task is waiting, so -${Rewards.SCROLL_DRIFT_PENALTY} XP was deducted. Go back to work now to protect the rest of your XP."
+            isPaused -> "Your timer for $task is paused for quick errands (max ${FocusClock.MAX_PAUSE_MINUTES} min), not scrolling in $where. Go back to work now or you'll lose ${Rewards.FOCUS_CANCEL_PENALTY} XP if you continue scrolling or cancel — or take a capped 10-minute scrolling break."
             catches <= 1 -> "You're scrolling in $where instead of working on $task. Go back to work now or you'll lose ${Rewards.FOCUS_CANCEL_PENALTY} XP if you continue scrolling or cancel — or take a timed break (max 10 min)."
-            catches == 2 -> "Gentle check-in #2: you're scrolling in $where again instead of $task. Return to work now — continuing to scroll or cancelling will cost you ${Rewards.FOCUS_CANCEL_PENALTY} XP."
-            else -> "You kept scrolling in $where while $task is waiting, so -${Rewards.SCROLL_DRIFT_PENALTY} XP was deducted. Go back to work now to protect the rest of your XP."
+            else -> "Gentle check-in #2: you're scrolling in $where again instead of $task. Return to work now — continuing to scroll or cancelling will cost you ${Rewards.FOCUS_CANCEL_PENALTY} XP."
         }
     }
 

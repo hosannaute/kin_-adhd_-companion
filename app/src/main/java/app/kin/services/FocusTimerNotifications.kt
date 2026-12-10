@@ -12,7 +12,7 @@ import app.kin.data.FocusSession
 
 object FocusTimerNotifications {
     fun token(value: FocusSession) = "${value.startedElapsed}:${value.remainingMillis}:${value.running}"
-    fun foreground(context: Context, value: FocusSession, remaining: Long): Notification {
+    fun foreground(context: Context, value: FocusSession, remaining: Long, pauseRemaining: Long? = null): Notification {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel("kin_break_timer", "Timer controls", NotificationManager.IMPORTANCE_LOW).apply { setSound(null,null) })
         val open = PendingIntent.getActivity(context, 0, Intent(context, ReminderActivity::class.java)
@@ -21,8 +21,14 @@ object FocusTimerNotifications {
             .setData("kin-focus://${value.id}/${android.net.Uri.encode(token(value))}/$op".toUri())
             .putExtra("focusId", value.id).putExtra("token", token(value)).putExtra("operation", op),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val statusText = when {
+            !value.running && pauseRemaining != null ->
+                "Paused · auto-resumes in ${BreakNotifications.format(pauseRemaining)} · ${value.taskTitle}"
+            !value.running -> "Paused · ${value.taskTitle}"
+            else -> "${BreakNotifications.format(remaining)} · ${value.taskTitle}"
+        }
         return NotificationCompat.Builder(context, "kin_break_timer").setSmallIcon(R.drawable.ic_kin_notification)
-            .setContentTitle("KIN focus timer").setContentText("${if (!value.running) "Paused" else BreakNotifications.format(remaining)} · ${value.taskTitle}")
+            .setContentTitle("KIN focus timer").setContentText(statusText)
             .setContentIntent(open).setOngoing(true).setSilent(true).setOnlyAlertOnce(true)
             .addAction(0, if (value.running) "Pause focus" else "Resume focus", action(if (value.running) "PAUSE" else "RESUME"))
             .addAction(0, "Finish focus early", action("STOP")).build()

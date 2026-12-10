@@ -390,7 +390,8 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             focus != null -> Text(
-                                "Focus guard active · 12s detection",
+                                if (focus?.running != false) "Focus guard active · 12s detection"
+                                else "Focus guard stays active while paused",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary
                             )
@@ -542,10 +543,18 @@ private fun HomeTimerSummary(vm: KinViewModel, rest: BreakSession?, focus: Focus
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val pending = rest?.takeIf { it.phase in listOf("RUNNING", "PAUSED", "DUE") }
     var left by remember { mutableLongStateOf(0) }
+    var pauseLeft by remember { mutableLongStateOf(0) }
     LaunchedEffect(pending, focus, lifecycle) {
         lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             while (isActive) {
                 left = if (pending != null) vm.app.breaks.remaining(pending) else focus?.let(vm.repository::remaining) ?: 0
+                val currentFocus = focus
+                if (pending == null && currentFocus != null && !currentFocus.running) {
+                    pauseLeft = vm.repository.pauseRemaining(currentFocus)
+                    if (pauseLeft == 0L) vm.repository.refreshFocus(currentFocus.id)
+                } else {
+                    pauseLeft = 0
+                }
                 delay(500)
             }
         }
@@ -568,6 +577,13 @@ private fun HomeTimerSummary(vm: KinViewModel, rest: BreakSession?, focus: Focus
                     color = MaterialTheme.colorScheme.primary
                 )
                 Text(pending?.taskTitle ?: focus?.taskTitle.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                if (pending == null && focus?.running == false) {
+                    Text(
+                        "Auto-resumes in ${app.kin.services.BreakNotifications.format(pauseLeft)} · Scroll guard active",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
             Text(app.kin.services.BreakNotifications.format(left), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.Bold)
         }

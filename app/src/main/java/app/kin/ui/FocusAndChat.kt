@@ -33,14 +33,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.kin.domain.BreakPolicy
 import app.kin.domain.Evolution
+import app.kin.domain.FocusClock
 import app.kin.domain.Rewards
 import app.kin.features.KinViewModel
 import app.kin.features.PipAvailability
 import app.kin.features.PipFocusState
+import app.kin.services.BreakNotifications
 import app.kin.services.BreakTimerService
 import app.kin.services.ScrollDetectorService
 
@@ -282,6 +285,7 @@ fun FocusScreen(
 
     val scrollGuardArmed = ScrollDetectorService.isEnabled(context) && companionOpts.scrollDetectionEnabled
     val canTakeFocusBreak = focusBreakCount < BreakPolicy.MAX_FOCUS_BREAKS_PER_SESSION
+    val pauseRemainingMillis = timer.pauseRemainingMillis
 
     Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         LazyColumn(
@@ -313,7 +317,10 @@ fun FocusScreen(
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         if (scrollGuardArmed) {
-                            StatusPill("Focus scroll guard armed", active = true)
+                            StatusPill(
+                                label = if (session.running) "Focus scroll guard armed" else "Scroll guard stays active while paused",
+                                active = true
+                            )
                         }
                         CompanionMedallion(stage, pref.reducedMotion, size = 84.dp, mood = if (session.running) CreatureMood.IDLE else CreatureMood.SLEEPING)
                         Box(Modifier.size(226.dp), contentAlignment = Alignment.Center) {
@@ -330,7 +337,11 @@ fun FocusScreen(
                                 trackColor = Color(0x3DFFFFFF),
                                 strokeWidth = 9.dp
                             )
-                            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Column(
+                                Modifier.padding(horizontal = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                                 Text(
                                     "%02d:%02d".format(seconds / 60, seconds % 60),
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -338,9 +349,15 @@ fun FocusScreen(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    if (!session.running) "Resting for a moment" else "One moment at a time",
+                                    if (!session.running) {
+                                        pauseRemainingMillis?.let { "Paused · resumes in ${BreakNotifications.format(it)}" }
+                                            ?: "Paused (max ${FocusClock.MAX_PAUSE_MINUTES}m)"
+                                    } else {
+                                        "One moment at a time"
+                                    },
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
                                 )
                                 targetXp?.let { XpBadge("Complete for +$it XP", darkStyle = true) }
                             }
@@ -360,6 +377,14 @@ fun FocusScreen(
                             }
                         }
                     )
+                    if (!session.running) {
+                        Text(
+                            "Quick errand pause (max ${FocusClock.MAX_PAUSE_MINUTES}m) · Scroll detection stays active. Use Scrolling break to pause scroll detection.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                     SandSecondaryButton(
                         label = if (canTakeFocusBreak) "Take a scrolling break (max 10m)" else "Scrolling break used (1/1)",
                         enabled = canTakeFocusBreak,
@@ -396,7 +421,7 @@ fun FocusScreen(
             item { Text("$count completed sessions · No pressure to keep a streak", color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
             item {
                 Text(
-                    "Cancelling a session early deducts ${Rewards.FOCUS_CANCEL_PENALTY} XP. Longer focus and task sessions award more XP. Mid-focus scrolling breaks are capped at 10 minutes (1 per session, no snooze).",
+                    "Pause is capped at ${FocusClock.MAX_PAUSE_MINUTES} minutes for quick errands and keeps Auto Scroll Detection active. Mid-focus scrolling breaks pause scroll detection for up to ${BreakPolicy.MAX_FOCUS_BREAK_MINUTES} minutes (1 per session, no snooze), then resume it when focus continues. Cancelling early deducts ${Rewards.FOCUS_CANCEL_PENALTY} XP.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall
                 )

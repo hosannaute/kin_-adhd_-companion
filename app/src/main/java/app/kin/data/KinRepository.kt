@@ -6,6 +6,7 @@ import android.provider.Settings
 import androidx.room.withTransaction
 import app.kin.domain.*
 import app.kin.services.BreakNotifications
+import app.kin.services.Notifications
 import app.kin.services.Scheduler
 import app.kin.services.TimerAlerts
 import app.kin.KinApplication
@@ -13,8 +14,13 @@ import java.time.*
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 
-class KinRepository(private val context: Context, private val db: KinDatabase, private val scheduler: Scheduler,
-                    private val nowMillis: () -> Long = { System.currentTimeMillis() }) {
+class KinRepository(
+    private val context: Context,
+    private val db: KinDatabase,
+    private val scheduler: Scheduler,
+    private val elapsedMillis: () -> Long = { SystemClock.elapsedRealtime() },
+    private val nowMillis: () -> Long = { System.currentTimeMillis() }
+) {
     val dao = db.dao()
     private val conversation = CompanionConversation()
     // A process cannot survive a reboot, so avoid a settings-provider IPC on every timer tick.
@@ -115,10 +121,27 @@ class KinRepository(private val context: Context, private val db: KinDatabase, p
     suspend fun deleteGoal(id: Long) = db.withTransaction { dao.unlinkGoal(id); dao.deleteGoal(id) }
     private suspend fun award(xp: Int) { dao.initCompanion(CompanionState()); dao.award(xp) }
 
+    private sealed interface FocusRefreshOutcome {
+        data object None : FocusRefreshOutcome
+        data object Interrupted : FocusRefreshOutcome
+        data class Resumed(val session: FocusSession) : FocusRefreshOutcome
+        data class Completed(
+            val session: FocusSession,
+            val completedTaskId: Long?,
+            val nextOccurrence: Task?
+        ) : FocusRefreshOutcome
+    }
+
     fun remaining(session: FocusSession): Long = when {
         !session.running -> session.remainingMillis
         session.bootCount != boot() -> 0L
-        else -> FocusClock.remaining(session.remainingMillis, session.startedElapsed, SystemClock.elapsedRealtime())
+        else -> FocusClock.remaining(session.remainingMillis, session.startedElapsed, elapsedMillis())
+    }
+
+    fun pauseRemaining(session: FocusSession): Long = when {
+        session.ended || session.running -> 0L
+        session.bootCount != boot() -> 0L
+        else -> FocusClock.pauseRemaining(session.startedElapsed, elapsedMillis())
     }
 
     suspend fun startFocus(minutes: Int, task: Task?): Long {
@@ -135,16 +158,32 @@ class KinRepository(private val context: Context, private val db: KinDatabase, p
         if (task != null) require(dao.task(task.id)?.resolved == false) { "This adventure is already finished or was deleted." }
         val duration = minutes.coerceIn(1, 180) * 60_000L
         return dao.insertSession(FocusSession(taskId = task?.id, taskTitle = task?.title ?: "A little time for you",
-            durationMillis = duration, remainingMillis = duration, startedElapsed = SystemClock.elapsedRealtime(), bootCount = boot()))
+            durationMillis = duration, remainingMillis = duration, startedElapsed = elapsedMillis(), bootCount = boot()))
     }
 
     suspend fun pauseFocus(id: Long) {
         refreshFocus(id)
-        db.withTransaction {
-            val session = dao.session(id) ?: return@withTransaction
-            if (!session.ended && session.running) dao.updateSession(session.copy(remainingMillis = remaining(session), running = false))
+        val paused = db.withTransaction {
+            val session = dao.session(id) ?: return@withTransaction false
+            if (!session.ended && session.running) {
+                dao.updateSession(
+                    session.copy(
+                        remainingMillis = remaining(session),
+                        startedElapsed = elapsedMillis(),
+                        bootCount = boot(),
+                        running = false
+                    )
+                )
+                true
+            } else {
+                false
+            }
         }
         scheduler.cancelFocus(id)
+        if (paused) {
+            scheduler.focusPause(id, FocusClock.MAX_PAUSE_MILLIS)
+            Notifications.cancelFocusPauseResumed(context)
+        }
     }
 
     suspend fun resumeFocus(id: Long) {
@@ -159,14 +198,18 @@ class KinRepository(private val context: Context, private val db: KinDatabase, p
                 dao.updateBreak(it.copy(phase = "COMPLETED", revision = it.revision + 1))
                 completedBreakId = it.id
             }
-            dao.updateSession(session.copy(startedElapsed = SystemClock.elapsedRealtime(), bootCount = boot(), running = true))
+            dao.updateSession(session.copy(startedElapsed = elapsedMillis(), bootCount = boot(), running = true))
             session.remainingMillis
         }
         completedBreakId?.let { bid ->
             scheduler.cancelBreak(bid)
             BreakNotifications.cancel(context, bid)
         }
-        delay?.let { scheduler.focus(id, it) }
+        if (delay != null) {
+            scheduler.cancelFocusPause(id)
+            Notifications.cancelFocusPauseResumed(context)
+            scheduler.focus(id, delay)
+        }
     }
 
     suspend fun stopFocus(id: Long, penalizeXp: Boolean = false) {
@@ -189,6 +232,8 @@ class KinRepository(private val context: Context, private val db: KinDatabase, p
         }
         cancelledBreakId?.let(scheduler::cancelBreak)
         scheduler.cancelFocus(id)
+        scheduler.cancelFocusPause(id)
+        Notifications.cancelFocusPauseResumed(context)
     }
 
     suspend fun penalizeScrollDrift(sessionId: Long): Boolean = db.withTransaction {
@@ -203,23 +248,36 @@ class KinRepository(private val context: Context, private val db: KinDatabase, p
     // The active-focus flow changes at commit and can cancel the caller's collectLatest.
     // Finish the clock transition and its one completion delivery together.
     suspend fun refreshFocus(id: Long): Boolean = withContext(NonCancellable) {
-        var completedTaskId: Long? = null
-        var nextOccurrence: Task? = null
-        val completed = db.withTransaction {
-            val session = dao.session(id) ?: return@withTransaction null
-            if (session.ended || !session.running) return@withTransaction null
+        val outcome = db.withTransaction {
+            val session = dao.session(id) ?: return@withTransaction FocusRefreshOutcome.None
+            if (session.ended) return@withTransaction FocusRefreshOutcome.None
+            if (!session.running) {
+                if (dao.activeFocusBreak(id) != null) return@withTransaction FocusRefreshOutcome.None
+                if (session.bootCount != boot()) {
+                    dao.updateSession(session.copy(ended = true, running = false))
+                    finishBreakCycle(id, completed = false)
+                    return@withTransaction FocusRefreshOutcome.Interrupted
+                }
+                if (pauseRemaining(session) > 0L) return@withTransaction FocusRefreshOutcome.None
+                val resumed = session.copy(startedElapsed = elapsedMillis(), bootCount = boot(), running = true)
+                dao.updateSession(resumed)
+                return@withTransaction FocusRefreshOutcome.Resumed(resumed)
+            }
             if (session.bootCount != boot()) {
                 dao.updateSession(session.copy(ended = true, running = false))
                 finishBreakCycle(id, completed = false)
-                return@withTransaction null
+                return@withTransaction FocusRefreshOutcome.Interrupted
             }
-            if (remaining(session) > 0) return@withTransaction null
-            dao.updateSession(session.copy(ended = true, completed = true, running = false, remainingMillis = 0))
+            if (remaining(session) > 0) return@withTransaction FocusRefreshOutcome.None
+            val completedSession = session.copy(ended = true, completed = true, running = false, remainingMillis = 0)
+            dao.updateSession(completedSession)
             finishBreakCycle(id, completed = true)
             val earnedXp = Rewards.focusForMillis(session.durationMillis)
             award(earnedXp)
             val mins = (session.durationMillis / 60_000L).coerceAtLeast(1)
             dao.insertAchievement(Achievement("focus:$id", "Completed a $mins minute focus session (+$earnedXp XP)"))
+            var completedTaskId: Long? = null
+            var nextOccurrence: Task? = null
             val linkedTask = session.taskId?.let { dao.task(it) }
             if (linkedTask != null && !linkedTask.resolved) {
                 val following = createNextOccurrence(linkedTask)
@@ -235,16 +293,40 @@ class KinRepository(private val context: Context, private val db: KinDatabase, p
                 completedTaskId = linkedTask.id
                 nextOccurrence = following
             }
-            session.copy(ended = true, completed = true, running = false, remainingMillis = 0)
+            FocusRefreshOutcome.Completed(completedSession, completedTaskId, nextOccurrence)
         }
-        if (completed != null) {
-            completedTaskId?.let(scheduler::cancelTask)
-            nextOccurrence?.let(scheduler::task)
-            val app = context.applicationContext as KinApplication
-            if (db === app.database) try { app.completions.register(completed.id) } catch (_: java.io.IOException) { }
-            TimerAlerts.focus(context, completed)
+        when (outcome) {
+            FocusRefreshOutcome.None -> false
+            FocusRefreshOutcome.Interrupted -> {
+                scheduler.cancelFocus(id)
+                scheduler.cancelFocusPause(id)
+                false
+            }
+            is FocusRefreshOutcome.Resumed -> {
+                scheduler.cancelFocusPause(id)
+                scheduler.focus(id, outcome.session.remainingMillis)
+                if ((context.applicationContext as? KinApplication)?.database === db) {
+                    Notifications.show(
+                        context,
+                        Notifications.FOCUS_PAUSE_RESUMED_ID,
+                        "10-min pause ended · Focus resumed",
+                        "${outcome.session.taskTitle} is running again (${BreakNotifications.format(outcome.session.remainingMillis)} left).",
+                        "focus"
+                    )
+                }
+                false
+            }
+            is FocusRefreshOutcome.Completed -> {
+                scheduler.cancelFocusPause(id)
+                Notifications.cancelFocusPauseResumed(context)
+                outcome.completedTaskId?.let(scheduler::cancelTask)
+                outcome.nextOccurrence?.let(scheduler::task)
+                val app = context.applicationContext as KinApplication
+                if (db === app.database) try { app.completions.register(outcome.session.id) } catch (_: java.io.IOException) { }
+                TimerAlerts.focus(context, outcome.session)
+                true
+            }
         }
-        completed != null
     }
     private suspend fun finishBreakCycle(focusId: Long, completed: Boolean) {
         dao.breakForFocus(focusId)?.let {

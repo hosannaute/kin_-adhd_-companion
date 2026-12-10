@@ -33,8 +33,14 @@ class BreakPersistenceTest {
     @Before fun setup() { context.deleteDatabase(name); open() }
     @After fun cleanup() = runBlocking<Unit> {
         ids.forEach(scheduler::cancelBreak)
-        focusIds.forEach(scheduler::cancelFocus)
-        db.dao().currentFocus()?.let { scheduler.cancelFocus(it.id) }
+        focusIds.forEach {
+            scheduler.cancelFocus(it)
+            scheduler.cancelFocusPause(it)
+        }
+        db.dao().currentFocus()?.let {
+            scheduler.cancelFocus(it.id)
+            scheduler.cancelFocusPause(it.id)
+        }
         db.close(); context.deleteDatabase(name)
     }
     private suspend fun begin(): BreakSession {
@@ -244,5 +250,53 @@ class BreakPersistenceTest {
         assertFalse(stopped.completed)
         assertEquals(20, db.dao().companion().first()!!.xp)
         assertFalse(repo.penalizeScrollDrift(focusId))
+    }
+
+    @Test fun manualFocusPauseCapsAtTenMinutesAndAutoResumesPreservingRemainingTime() = runBlocking {
+        var clockNow = 10_000L
+        val clockRepo = KinRepository(context, db, scheduler, elapsedMillis = { clockNow })
+        val focusId = clockRepo.startFocus(15, null).also { focusIds += it }
+
+        clockNow += 120_000L
+        clockRepo.pauseFocus(focusId)
+        val paused = db.dao().session(focusId)!!
+        assertFalse(paused.running)
+        assertEquals(13 * 60_000L, paused.remainingMillis)
+        assertEquals(app.kin.domain.FocusClock.MAX_PAUSE_MILLIS, clockRepo.pauseRemaining(paused))
+
+        clockNow += 300_000L
+        assertFalse(clockRepo.refreshFocus(focusId))
+        val stillPaused = db.dao().session(focusId)!!
+        assertFalse(stillPaused.running)
+        assertEquals(300_000L, clockRepo.pauseRemaining(stillPaused))
+
+        clockNow += 300_000L
+        assertFalse(clockRepo.refreshFocus(focusId))
+        val autoResumed = db.dao().session(focusId)!!
+        assertTrue(autoResumed.running)
+        assertFalse(autoResumed.ended)
+        assertEquals(13 * 60_000L, autoResumed.remainingMillis)
+        assertEquals(13 * 60_000L, clockRepo.remaining(autoResumed))
+    }
+
+    @Test fun midFocusScrollingBreakDoesNotTriggerTenMinuteErrandPauseAutoResume() = runBlocking {
+        var clockNow = 10_000L
+        val clockRepo = KinRepository(context, db, scheduler, elapsedMillis = { clockNow })
+        val clockBreaks = BreakRepository(context, db, scheduler, clockRepo, { wall }, { clockNow }, boot)
+        val focusId = clockRepo.startFocus(20, null).also { focusIds += it }
+
+        clockNow += 60_000L
+        val focusBreak = clockBreaks.beginFocusBreak(focusId, 5).also { ids += it.id }
+        assertFalse(db.dao().session(focusId)!!.running)
+
+        clockNow += 15 * 60_000L
+        assertFalse(clockRepo.refreshFocus(focusId))
+        assertEquals("DUE", clockBreaks.refresh(focusBreak.id)!!.phase)
+        assertFalse(db.dao().session(focusId)!!.running)
+
+        assertTrue(clockBreaks.resumeFocusFromBreak(focusBreak.id, focusBreak.revision))
+        val resumed = db.dao().session(focusId)!!
+        assertTrue(resumed.running)
+        assertEquals(19 * 60_000L, resumed.remainingMillis)
     }
 }

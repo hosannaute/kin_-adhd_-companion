@@ -46,6 +46,12 @@ class Scheduler(private val context: Context) {
                 .setInitialDelay(delay, TimeUnit.MILLISECONDS).build())
     }
     fun cancelFocus(id: Long) { work.cancelUniqueWork("focus:$id") }
+    fun focusPause(id: Long, delay: Long) {
+        work.enqueueUniqueWork("focus-pause:$id", ExistingWorkPolicy.REPLACE,
+            OneTimeWorkRequestBuilder<KinWorker>().setInputData(workDataOf("focusPause" to id))
+                .setInitialDelay(delay.coerceAtLeast(0), TimeUnit.MILLISECONDS).build())
+    }
+    fun cancelFocusPause(id: Long) { work.cancelUniqueWork("focus-pause:$id") }
     fun breakTimer(value: BreakSession, delay: Long) {
         work.enqueueUniqueWork("break:${value.id}", ExistingWorkPolicy.REPLACE,
             OneTimeWorkRequestBuilder<BreakReminderWorker>().setInputData(workDataOf("breakId" to value.id, "revision" to value.revision))
@@ -58,8 +64,20 @@ class KinWorker(context: Context, parameters: WorkerParameters) : CoroutineWorke
     override suspend fun doWork(): Result {
         val app = applicationContext as KinApplication
         return try {
+            val focusPauseId = inputData.getLong("focusPause", 0)
             val focusId = inputData.getLong("focus", 0)
-            if (focusId != 0L) {
+            if (focusPauseId != 0L) {
+                app.repository.refreshFocus(focusPauseId)
+                val session = app.database.dao().session(focusPauseId)
+                if (session != null && !session.ended) {
+                    if (!session.running && app.database.dao().activeFocusBreak(focusPauseId) == null) {
+                        val pauseLeft = app.repository.pauseRemaining(session)
+                        if (pauseLeft > 0L) app.scheduler.focusPause(focusPauseId, pauseLeft)
+                    } else if (session.running) {
+                        BreakTimerService.start(app)
+                    }
+                }
+            } else if (focusId != 0L) {
                 if (app.repository.refreshFocus(focusId)) {
                     // The repository posts the one completion alert for every completion path.
                 } else {
@@ -88,6 +106,10 @@ class KinWorker(context: Context, parameters: WorkerParameters) : CoroutineWorke
 
 object Notifications {
     const val TASK_ID = 17003
+    const val FOCUS_PAUSE_RESUMED_ID = 22098
+    fun cancelFocusPauseResumed(context: Context) {
+        context.getSystemService(NotificationManager::class.java).cancel(FOCUS_PAUSE_RESUMED_ID)
+    }
     fun taskTag(taskId: Long) = "kin.task.$taskId"
     fun cancelTask(context: Context, taskId: Long) {
         val manager = context.getSystemService(NotificationManager::class.java)

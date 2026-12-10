@@ -199,6 +199,9 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                     focus != null && rest == null -> {
                         tracker.resetAll(now)
                         pausedBreakGuard.reset(now)
+                        if (attached && activeAlertKind == ScrollAlertKind.FOCUS_PAUSED && focus.running) {
+                            activeAlertKind = ScrollAlertKind.FOCUS_ACTIVE
+                        }
                         if (activeAlertKind !in listOf(ScrollAlertKind.FOCUS_ACTIVE, ScrollAlertKind.FOCUS_PAUSED) &&
                             activeAlert?.packageName !in listOf("preview", "preview_focus")
                         ) {
@@ -356,6 +359,9 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                 }
             }
             focus != null && rest == null -> {
+                if (!focus.running && app.repository.pauseRemaining(focus) == 0L) {
+                    scope.launch { app.repository.refreshFocus(focus.id) }
+                }
                 if (!inKinWithoutPip) {
                     focusGuard.checkAlert(now)?.let {
                         val kind = if (focus.running) ScrollAlertKind.FOCUS_ACTIVE else ScrollAlertKind.FOCUS_PAUSED
@@ -557,6 +563,27 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                                                     delay(1_000L)
                                                 }
                                             }
+                                            val focusPauseRemMillis by produceState<Long?>(
+                                                initialValue = focusSession?.takeIf { !it.running && breakSession == null }
+                                                    ?.let { app.repository.pauseRemaining(it) },
+                                                key1 = focusSession,
+                                                key2 = breakSession
+                                            ) {
+                                                while (true) {
+                                                    val s = focusSession
+                                                    if (s == null || s.running || breakSession != null) {
+                                                        value = null
+                                                        break
+                                                    }
+                                                    val rem = app.repository.pauseRemaining(s)
+                                                    value = rem
+                                                    if (rem == 0L) {
+                                                        app.repository.refreshFocus(s.id)
+                                                        break
+                                                    }
+                                                    delay(1_000L)
+                                                }
+                                            }
                                             val catchCount = if (kind == ScrollAlertKind.BREAK_PAUSED) pausedBreakGuard.catchCount else focusGuard.catchCount
                                             val canTakeBreak = (focusSession != null || isPreview) &&
                                                 activeFocusBreakCount < BreakPolicy.MAX_FOCUS_BREAKS_PER_SESSION
@@ -572,6 +599,7 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                                                 alertKind = kind,
                                                 focusTaskTitle = focusTaskTitle,
                                                 focusRemainingMillis = focusRemMillis,
+                                                focusPauseRemainingMillis = focusPauseRemMillis,
                                                 focusCatchCount = catchCount,
                                                 canTakeFocusBreak = canTakeBreak,
                                                 canSnoozeIdle = tracker.canSnooze(),
@@ -777,7 +805,7 @@ class ScrollDetectorService : AccessibilityService(), LifecycleOwner, SavedState
                 rest?.phase == "RUNNING" -> "Scrolling break active · scroll detection paused"
                 midFocusDueFallback -> "Break over · guiding you back to focus"
                 midFocusPaused -> "Mid-focus break paused · watching for scrolling"
-                focusActive -> "Active · Focus scroll guard armed"
+                focusActive -> if (focus.running) "Active · Focus scroll guard armed" else "Active · Paused focus still guarded against scrolling"
                 else -> "Standby · activates automatically in Focus mode"
             }
         )

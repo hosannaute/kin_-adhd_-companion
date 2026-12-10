@@ -25,6 +25,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.kin.domain.BreakPolicy
 import app.kin.domain.Evolution
+import app.kin.domain.FocusClock
 import app.kin.domain.Rewards
 import app.kin.services.BreakNotifications
 
@@ -39,7 +40,8 @@ fun TimerBubble(
     onDrag: (Float, Float) -> Unit,
     onDrop: () -> Unit,
     widthDp: Float = 116f,
-    heightDp: Float = 64f
+    heightDp: Float = 64f,
+    pauseRemainingMillis: Long? = null
 ) {
     val bgBrush = when {
         due -> Brush.horizontalGradient(listOf(Color(0xFF5C2B29), Color(0xFF3A1A18)))
@@ -60,7 +62,10 @@ fun TimerBubble(
             .background(bgBrush, pillShape)
             .semantics {
                 contentDescription = if (focus) "Open focus timer" else "Open break timer"
-                stateDescription = if (due) "Break over" else "${BreakNotifications.format(remaining)}${if (paused) ", paused" else ""}"
+                stateDescription = if (due) "Break over" else "${BreakNotifications.format(remaining)}${
+                    if (paused) pauseRemainingMillis?.let { ", paused, auto-resumes in ${BreakNotifications.format(it)}" } ?: ", paused"
+                    else ""
+                }"
             }
             .clickable(onClick = onTap)
             .pointerInput(Unit) {
@@ -110,6 +115,7 @@ fun TimerControls(
     companionName: String = "Lumi",
     isFocusBreak: Boolean = false,
     canTakeFocusBreak: Boolean = false,
+    pauseRemainingMillis: Long? = null,
     onCollapse: () -> Unit,
     onPause: () -> Unit,
     onStart: () -> Unit,
@@ -141,7 +147,7 @@ fun TimerControls(
         TimerControlStep.CONFIRM_FINISH_FOCUS -> "-${Rewards.FOCUS_CANCEL_PENALTY} XP CHECK IN"
         TimerControlStep.PICK_FOCUS_BREAK -> "MAX ${BreakPolicy.MAX_FOCUS_BREAK_MINUTES} MIN · 1 PER SESSION"
         TimerControlStep.MAIN -> when {
-            paused && focus -> "FOCUS PAUSED"
+            paused && focus -> "PAUSED · MAX ${FocusClock.MAX_PAUSE_MINUTES}M"
             paused -> "BREAK PAUSED"
             focus -> "FOCUS ACTIVE"
             isFocusBreak -> "MID-FOCUS REST"
@@ -291,10 +297,22 @@ fun TimerControls(
                     }
                     if (paused) {
                         Text(
-                            if (focus) "Focus paused" else "Break paused",
+                            when {
+                                focus && pauseRemainingMillis != null ->
+                                    "Quick errand pause · auto-resumes in ${BreakNotifications.format(pauseRemainingMillis)}"
+                                focus -> "Focus paused (max ${FocusClock.MAX_PAUSE_MINUTES}m)"
+                                else -> "Break paused"
+                            },
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.primary
                         )
+                        if (focus) {
+                            Text(
+                                "Auto scroll detection stays active while paused. Use Scrolling break to pause scroll detection.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     if (!focus && isFocusBreak) {
                         ForestPrimaryButton(

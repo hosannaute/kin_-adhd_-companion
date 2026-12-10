@@ -37,9 +37,16 @@ object Rewards {
 }
 
 object FocusClock {
+    const val MAX_PAUSE_MINUTES = 10
+    const val MAX_PAUSE_MILLIS = MAX_PAUSE_MINUTES * 60_000L
+
     /** elapsedRealtime survives process death and ignores wall-clock adjustments. */
     fun remaining(durationMillis: Long, startedElapsed: Long, nowElapsed: Long): Long =
         (durationMillis - (nowElapsed - startedElapsed).coerceAtLeast(0)).coerceAtLeast(0)
+
+    /** Quick errand pause countdown, distinct from a timed scrolling break. */
+    fun pauseRemaining(pausedElapsed: Long, nowElapsed: Long, maxPauseMillis: Long = MAX_PAUSE_MILLIS): Long =
+        remaining(maxPauseMillis, pausedElapsed, nowElapsed)
 }
 
 object ReminderPolicy {

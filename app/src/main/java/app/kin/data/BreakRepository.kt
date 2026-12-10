@@ -99,6 +99,7 @@ class BreakRepository(private val context: Context, private val db: KinDatabase,
             initial.copy(id = dao.insertBreak(initial))
         }
         scheduler.cancelFocus(focusId)
+        scheduler.cancelFocusPause(focusId)
         scheduler.breakTimer(created, remaining(created))
         return created
     }
@@ -121,6 +122,7 @@ class BreakRepository(private val context: Context, private val db: KinDatabase,
         } ?: return false
         scheduler.cancelBreak(breakId)
         cancelReminder(breakId)
+        scheduler.cancelFocusPause(resumed.first)
         scheduler.focus(resumed.first, resumed.second)
         return true
     }
@@ -166,7 +168,10 @@ class BreakRepository(private val context: Context, private val db: KinDatabase,
             updated
         } ?: return false
         scheduler.cancelBreak(id)
-        stoppedFocusId?.let(scheduler::cancelFocus)
+        stoppedFocusId?.let {
+            scheduler.cancelFocus(it)
+            scheduler.cancelFocusPause(it)
+        }
         return true
     }
 

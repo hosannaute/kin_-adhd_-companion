@@ -48,6 +48,10 @@ class BreakPolicyTest {
         assertTrue(paused.contains("paused"))
         assertTrue(paused.contains("another app"))
         assertTrue(paused.contains("10 XP"))
+        val pausedDrift = BreakPolicy.focusScrollGuardMessage("Study notes", "Instagram", 3, isPaused = true)
+        assertTrue(pausedDrift.contains("paused"))
+        assertTrue(pausedDrift.contains("-10 XP"))
+        assertTrue(pausedDrift.contains("deducted"))
         val breakPaused = BreakPolicy.pausedBreakScrollMessage("Study notes")
         assertTrue(breakPaused.contains("Study notes"))
     }

@@ -49,6 +49,7 @@ fun ScrollAlertPanel(
     alertKind: ScrollAlertKind = ScrollAlertKind.IDLE,
     focusTaskTitle: String = "",
     focusRemainingMillis: Long = 0L,
+    focusPauseRemainingMillis: Long? = null,
     focusCatchCount: Int = 0,
     canTakeFocusBreak: Boolean = false,
     canSnoozeIdle: Boolean = true,
@@ -145,7 +146,10 @@ fun ScrollAlertPanel(
                     FocusGuardSubStep.MAIN -> {
                         val taskDisplay = focusTaskTitle.ifBlank { "Your focus session" }
                         val remDisplay = BreakNotifications.format(focusRemainingMillis)
-                        val meta = if (appLabel.isNotBlank()) "$taskDisplay · $remDisplay left · in $appLabel" else "$taskDisplay · $remDisplay left"
+                        val pauseMeta = if (alertKind == ScrollAlertKind.FOCUS_PAUSED && focusPauseRemainingMillis != null) {
+                            " · pause left ${BreakNotifications.format(focusPauseRemainingMillis)}"
+                        } else ""
+                        val meta = if (appLabel.isNotBlank()) "$taskDisplay · $remDisplay left$pauseMeta · in $appLabel" else "$taskDisplay · $remDisplay left$pauseMeta"
                         Surface(
                             shape = RoundedCornerShape(999.dp),
                             color = MaterialTheme.colorScheme.surfaceContainerLow,

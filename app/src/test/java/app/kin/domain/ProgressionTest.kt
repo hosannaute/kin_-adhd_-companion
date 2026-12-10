@@ -40,6 +40,14 @@ class ProgressionTest {
         val paused = FocusClock.remaining(60_000L, 10_000L, 30_000L)
         assertEquals(35_000L, FocusClock.remaining(paused, 90_000L, 95_000L))
     }
+    @Test fun focusPauseLimitIsTenMinutesAndCountsDownToZero() {
+        assertEquals(10, FocusClock.MAX_PAUSE_MINUTES)
+        assertEquals(600_000L, FocusClock.MAX_PAUSE_MILLIS)
+        assertEquals(600_000L, FocusClock.pauseRemaining(10_000L, 10_000L))
+        assertEquals(240_000L, FocusClock.pauseRemaining(10_000L, 370_000L))
+        assertEquals(0L, FocusClock.pauseRemaining(10_000L, 610_000L))
+        assertEquals(0L, FocusClock.pauseRemaining(10_000L, 999_999L))
+    }
     @Test fun snoozeHasMinimumAndMaximumBounds() {
         assertEquals(300_100L, ReminderPolicy.snooze(100, -1))
         assertEquals(600_100L, ReminderPolicy.snooze(100, 10))

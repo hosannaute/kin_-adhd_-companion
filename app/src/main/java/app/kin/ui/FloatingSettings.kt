@@ -101,7 +101,7 @@ fun FloatingSettings(vm: KinViewModel) {
                 )
             }
             Text(
-                "Guards your Focus mode sessions offline (~12s check-in) so distracting scrolling brings you gently back to your task. Automatically pauses during timed scrolling breaks and turns off when your focus task finishes.",
+                "Guards your Focus mode sessions offline (~12s check-in), including quick 10-minute errand pauses. Pauses only during timed scrolling breaks, resumes when focus continues, and turns off when your focus task finishes.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

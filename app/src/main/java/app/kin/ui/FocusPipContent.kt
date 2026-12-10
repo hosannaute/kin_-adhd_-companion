@@ -82,7 +82,9 @@ fun FocusPipContent(vm: KinViewModel, pref: UserPreferences, timerState: State<P
                         timer.message ?: when {
                             session?.completed == true -> "+${app.kin.domain.Rewards.focusForMillis(session.durationMillis)} XP · Well done"
                             finished -> "Saved · No XP"
-                            session?.running == false -> "Paused"
+                            session?.running == false -> timer.pauseRemainingMillis?.let {
+                                "Paused · ${app.kin.services.BreakNotifications.format(it)} left"
+                            } ?: "Paused"
                             else -> "Focus with ${pref.name}"
                         },
                         color = if (session?.completed == true) Color(0xFFF2CD6B) else Color(0xFFAEC5B1),

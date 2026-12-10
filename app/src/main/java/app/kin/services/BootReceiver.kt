@@ -39,8 +39,13 @@ class BootReceiver : BroadcastReceiver() {
                 if (activeFocus != null) {
                     app.repository.refreshFocus(activeFocus.id)
                     val refreshed = app.database.dao().currentFocus()
-                    if (refreshed != null && refreshed.running && !refreshed.ended) {
-                        app.scheduler.focus(refreshed.id, app.repository.remaining(refreshed))
+                    if (refreshed != null && !refreshed.ended) {
+                        if (refreshed.running) {
+                            app.scheduler.focus(refreshed.id, app.repository.remaining(refreshed))
+                        } else if (app.database.dao().activeFocusBreak(refreshed.id) == null) {
+                            val pauseLeft = app.repository.pauseRemaining(refreshed)
+                            if (pauseLeft > 0L) app.scheduler.focusPause(refreshed.id, pauseLeft)
+                        }
                     }
                 }
             } catch (_: Exception) {

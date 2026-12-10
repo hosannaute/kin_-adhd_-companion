@@ -73,6 +73,7 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     private var windowError: String? = null
     private var canTakeFocusBreak by mutableStateOf(false)
     private var pausedFocusRemainingMillis by mutableStateOf<Long?>(null)
+    private var focusPauseRemaining by mutableStateOf<Long?>(null)
     private var bubbleWidthDp by mutableFloatStateOf(116f)
     private var bubbleHeightDp by mutableFloatStateOf(64f)
     private var overlayMaxHeightDp by mutableFloatStateOf(520f)
@@ -134,7 +135,8 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
         try {
             val needDb = dbDirty ||
                 (current?.let { it.phase == "RUNNING" && app.breaks.remaining(it) == 0L } == true) ||
-                (focus?.let { it.running && app.repository.remaining(it) == 0L } == true)
+                (focus?.let { it.running && app.repository.remaining(it) == 0L } == true) ||
+                (focus?.let { !it.running && current == null && app.repository.pauseRemaining(it) == 0L } == true)
             val rest: BreakSession?
             val work: FocusSession?
             val doneFocus: FocusSession?
@@ -168,6 +170,7 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 completedFocus = null
                 canTakeFocusBreak = false
                 pausedFocusRemainingMillis = null
+                focusPauseRemaining = null
                 stopSelf(lastStartId)
                 return@withLock
             }
@@ -199,12 +202,13 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 work != null -> app.repository.remaining(work)
                 else -> 0L
             }
-            val key = "$nextMode:${rest?.revision}:${rest?.phase}:${work?.running}:${(remaining + 999) / 1000}:${pref?.snoozeMinutes}:${pref?.snoozeLimit}"
+            focusPauseRemaining = if (rest == null && work != null && !work.running) app.repository.pauseRemaining(work) else null
+            val key = "$nextMode:${rest?.revision}:${rest?.phase}:${work?.running}:${(remaining + 999) / 1000}:${focusPauseRemaining?.let { (it + 999) / 1000 }}:${pref?.snoozeMinutes}:${pref?.snoozeLimit}"
             if (key != notificationKey) {
                 try {
                     val notification = when {
                         rest != null -> BreakNotifications.foreground(this, rest, remaining, pref ?: UserPreferences())
-                        work != null -> FocusTimerNotifications.foreground(this, work, remaining)
+                        work != null -> FocusTimerNotifications.foreground(this, work, remaining, focusPauseRemaining)
                         else -> BreakNotifications.foreground(this, null)
                     }
                     getSystemService(NotificationManager::class.java).notify(BreakNotifications.FOREGROUND_ID, notification)
@@ -352,7 +356,8 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                     } else if (!expanded) TimerBubble(work != null, rest?.phase == "PAUSED" || work?.running == false,
                         rest?.phase == "DUE", remaining, stage,
                         onTap = { expanded = true; layoutKey = ""; scope.launch { tick() } }, onDrag = ::drag, onDrop = ::dock,
-                        widthDp = bubbleWidthDp, heightDp = bubbleHeightDp)
+                        widthDp = bubbleWidthDp, heightDp = bubbleHeightDp,
+                        pauseRemainingMillis = if (work != null) focusPauseRemaining else null)
                     else if (rest != null && (rest.phase == "DUE" || acknowledgment)) {
                         androidx.compose.foundation.layout.Box(
                             androidx.compose.ui.Modifier
@@ -435,6 +440,7 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                         companionName = preference.name,
                         isFocusBreak = rest?.isFocusBreak() == true,
                         canTakeFocusBreak = canTakeFocusBreak,
+                        pauseRemainingMillis = if (work != null) focusPauseRemaining else null,
                         onCollapse = { collapse() },
                         onPause = {
                             scope.launch {
