@@ -55,7 +55,8 @@ class KinRepository(
         return task.id
     }
 
-    suspend fun completeTask(id: Long) {
+    /** App flows complete tasks exclusively through [refreshFocus] when the focus timer finishes; kept internal for data/backup tests. */
+    internal suspend fun completeTask(id: Long) {
         closeTask(id, skipped = false)
     }
     suspend fun skipTask(id: Long) { closeTask(id, skipped = true) }

@@ -105,20 +105,6 @@ fun HomeScreen(
     val today = allToday.filter { !it.resolved }.take(3)
     val completedToday = allToday.filter { it.completed }
     var showHomeCompleted by rememberSaveable { mutableStateOf(true) }
-    val tickingIds = remember { mutableStateMapOf<Long, Boolean>() }
-    fun completeWithTick(task: Task) {
-        if (task.resolved || tickingIds[task.id] == true) return
-        if (pref.reducedMotion) {
-            vm.action { vm.repository.completeTask(task.id) }
-        } else {
-            tickingIds[task.id] = true
-            vm.action {
-                delay(420)
-                vm.repository.completeTask(task.id)
-                tickingIds.remove(task.id)
-            }
-        }
-    }
     val palette = KinPalette.current
 
     LazyColumn(
@@ -437,13 +423,12 @@ fun HomeScreen(
                     Text("Add a task when you're ready.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 } else if (today.isEmpty() && completedToday.isNotEmpty()) {
                     Text("All today's adventures completed!", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                    Text("Your ticked tasks are saved below and in Completed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("Your completed tasks are saved below and in Completed.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 today.forEachIndexed { index, task ->
                     if (index > 0) HorizontalDivider(color = palette.cardBorder.copy(alpha = 0.6f))
                     TaskRow(
                         task,
-                        { completeWithTick(task) },
                         { editing = task },
                         {
                             if (vm.focus.value == null) vm.action {
@@ -453,8 +438,8 @@ fun HomeScreen(
                             openFocus()
                         },
                         compact = true,
-                        tickedOverride = tickingIds[task.id] == true,
-                        reducedMotion = pref.reducedMotion
+                        reducedMotion = pref.reducedMotion,
+                        onLockedTap = { vm.reportError("Complete the focus timer for \"${task.title}\" to mark it done.") }
                     )
                 }
                 if (completedToday.isNotEmpty()) {
@@ -480,7 +465,6 @@ fun HomeScreen(
                             if (index > 0) HorizontalDivider(color = palette.cardBorder.copy(alpha = 0.45f))
                             TaskRow(
                                 task,
-                                {},
                                 { editing = task },
                                 {},
                                 compact = true,
@@ -610,20 +594,6 @@ fun TasksScreen(vm: KinViewModel, openFocus: () -> Unit, requestedTaskId: Long? 
     var optionsId by rememberSaveable { mutableStateOf<Long?>(null) }
     var options by remember { mutableStateOf<Task?>(null) }
     var handledRequest by rememberSaveable { mutableIntStateOf(-1) }
-    val tickingIds = remember { mutableStateMapOf<Long, Boolean>() }
-    fun completeWithTick(task: Task) {
-        if (task.resolved || tickingIds[task.id] == true) return
-        if (reducedMotion) {
-            vm.action { vm.repository.completeTask(task.id) }
-        } else {
-            tickingIds[task.id] = true
-            vm.action {
-                delay(420)
-                vm.repository.completeTask(task.id)
-                tickingIds.remove(task.id)
-            }
-        }
-    }
     LaunchedEffect(requestedTaskId, requestId) {
         if (requestedTaskId != null && handledRequest != requestId) {
             handledRequest = requestId
@@ -793,7 +763,6 @@ fun TasksScreen(vm: KinViewModel, openFocus: () -> Unit, requestedTaskId: Long? 
                         SoftCard {
                             TaskRow(
                                 task,
-                                {},
                                 { editing = task; showEditor = true },
                                 {},
                                 reducedMotion = reducedMotion
@@ -816,7 +785,6 @@ fun TasksScreen(vm: KinViewModel, openFocus: () -> Unit, requestedTaskId: Long? 
                         SoftCard {
                             TaskRow(
                                 task,
-                                {},
                                 { editing = task; showEditor = true },
                                 {},
                                 reducedMotion = reducedMotion
@@ -831,7 +799,6 @@ fun TasksScreen(vm: KinViewModel, openFocus: () -> Unit, requestedTaskId: Long? 
                     SoftCard {
                         TaskRow(
                             task,
-                            { completeWithTick(task) },
                             { editing = task; showEditor = true },
                             {
                                 if (vm.focus.value == null) vm.action {
@@ -840,8 +807,8 @@ fun TasksScreen(vm: KinViewModel, openFocus: () -> Unit, requestedTaskId: Long? 
                                 }
                                 openFocus()
                             },
-                            tickedOverride = tickingIds[task.id] == true,
-                            reducedMotion = reducedMotion
+                            reducedMotion = reducedMotion,
+                            onLockedTap = { vm.reportError("Complete the focus timer for \"${task.title}\" to mark it done.") }
                         )
                         if (task.description.isNotBlank()) Text(task.description, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         TaskSteps(vm, task, steps.filter { it.taskId == task.id })
@@ -883,7 +850,6 @@ fun TasksScreen(vm: KinViewModel, openFocus: () -> Unit, requestedTaskId: Long? 
                                     if (index > 0) HorizontalDivider(color = palette.cardBorder.copy(alpha = 0.55f))
                                     TaskRow(
                                         task,
-                                        {},
                                         { editing = task; showEditor = true },
                                         {},
                                         compact = true,

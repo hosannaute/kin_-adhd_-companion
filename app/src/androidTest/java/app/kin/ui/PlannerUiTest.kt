@@ -1,6 +1,8 @@
 package app.kin.ui
 
+import android.app.NotificationManager
 import android.content.Intent
+import android.os.SystemClock
 import android.view.KeyEvent
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createEmptyComposeRule
@@ -11,6 +13,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.kin.KinApplication
 import app.kin.MainActivity
 import app.kin.data.*
+import app.kin.services.BreakTimerService
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.Assert.*
@@ -27,10 +30,19 @@ class PlannerUiTest {
         automation.serviceInfo = info
         app.preferences.markPermissionSetupReviewed()
         app.preferences.save(UserPreferences(onboarded = true, reducedMotion = true))
-        app.database.dao().allTasks().forEach { app.repository.deleteTask(it.id) }
         app.database.dao().currentFocus()?.let { app.repository.stopFocus(it.id) }
+        app.database.dao().currentBreak()?.let { app.breaks.stop(it.id, it.revision) }
+        app.stopService(Intent(app, BreakTimerService::class.java))
+        app.completions.clear()
+        app.getSystemService(NotificationManager::class.java).cancelAll()
+        app.database.dao().allTasks().forEach { app.repository.deleteTask(it.id) }
     }
     @After fun cleanup() = runBlocking<Unit> {
+        app.database.dao().currentFocus()?.let { app.repository.stopFocus(it.id) }
+        app.database.dao().currentBreak()?.let { app.breaks.stop(it.id, it.revision) }
+        app.stopService(Intent(app, BreakTimerService::class.java))
+        app.completions.clear()
+        app.getSystemService(NotificationManager::class.java).cancelAll()
         app.database.dao().allTasks().forEach { app.repository.deleteTask(it.id) }
     }
     private fun launchTasks() = ActivityScenario.launch<MainActivity>(Intent(app, MainActivity::class.java).putExtra("route", "tasks"))
@@ -101,13 +113,28 @@ class PlannerUiTest {
         }
     }
 
-    @Test fun completingTaskTicksAndStoresItInCompletedSection() = runBlocking<Unit> {
-        app.repository.saveTask(Task(title = "Water the plants", minutes = 5))
+    @Test fun taskRequiresFocusTimerCompletionBeforeTickingAndMovingToCompleted() = runBlocking<Unit> {
+        val taskId = app.repository.saveTask(Task(title = "Water the plants", minutes = 5))
         launchTasks().use { scenario ->
             expect("Your adventures")
             expect("Water the plants")
-            compose.onNodeWithContentDescription("Complete Water the plants").performScrollTo().performClick()
-            compose.waitUntil(15_000) { runBlocking { app.database.dao().allTasks().single().completed } }
+            compose.onNodeWithContentDescription("Complete Water the plants").assertDoesNotExist()
+            compose.onNodeWithContentDescription("Complete timer to finish Water the plants").performScrollTo().performClick()
+            expect("Complete the focus timer for \"Water the plants\" to mark it done.")
+            assertFalse(app.database.dao().task(taskId)!!.completed)
+
+            compose.onNodeWithText("Options for Water the plants").performScrollTo().performClick()
+            expect("Start focus")
+            compose.onNodeWithText("Mark as completed").assertDoesNotExist()
+            compose.onNodeWithText("Start focus").performClick()
+
+            compose.waitUntil(20_000) { runBlocking { app.database.dao().currentFocus()?.taskId == taskId } }
+            val session = app.database.dao().currentFocus()!!
+            app.database.dao().updateSession(session.copy(remainingMillis = 1, startedElapsed = SystemClock.elapsedRealtime() - 100))
+            compose.waitUntil(20_000) { runBlocking { app.database.dao().task(taskId)!!.completed } }
+
+            compose.onNodeWithText("Tasks", useUnmergedTree = true).performClick()
+            expect("Your adventures")
             compose.onNodeWithTag("tasks_screen").performScrollToNode(hasText("Completed tasks"))
             compose.onNodeWithText("Completed tasks").assertIsDisplayed()
             compose.onNodeWithTag("tasks_screen").performScrollToNode(hasContentDescription("Completed Water the plants"))

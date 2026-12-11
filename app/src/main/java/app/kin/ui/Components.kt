@@ -3,7 +3,6 @@ package app.kin.ui
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.text.format.DateFormat
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -25,7 +24,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -690,25 +688,20 @@ fun SanctuaryDialog(
 @Composable
 fun TaskRow(
     task: Task,
-    complete: () -> Unit,
     edit: () -> Unit,
     start: () -> Unit,
     compact: Boolean = false,
-    tickedOverride: Boolean = false,
-    reducedMotion: Boolean = false
+    reducedMotion: Boolean = false,
+    onLockedTap: (() -> Unit)? = null
 ) {
     val palette = KinPalette.current
-    val isTicked = task.completed || tickedOverride
-    val isResolvedUi = task.resolved || tickedOverride
+    val isTicked = task.completed
+    val isResolvedUi = task.resolved
     val priorityColor = when (task.priority) {
         2 -> palette.priorityHigh
         1 -> palette.priorityNormal
         else -> palette.priorityGentle
     }
-    val tickScale by animateFloatAsState(
-        targetValue = if (isTicked) 1f else 0.94f,
-        label = "task_tick_scale"
-    )
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Box(
             Modifier
@@ -723,29 +716,33 @@ fun TaskRow(
                     }
                 )
         )
-        Box(
-            modifier = Modifier
+        val indicatorModifier = when {
+            isTicked -> Modifier
                 .size(44.dp)
                 .clip(CircleShape)
                 .toggleable(
-                    value = isTicked,
-                    enabled = !isResolvedUi,
+                    value = true,
+                    enabled = false,
                     role = Role.Checkbox,
-                    onValueChange = { if (!isResolvedUi) complete() }
+                    onValueChange = {}
                 )
-                .semantics {
-                    contentDescription = when {
-                        task.skipped -> "Skipped ${task.title}"
-                        isTicked -> "Completed ${task.title}"
-                        else -> "Complete ${task.title}"
-                    }
-                },
-            contentAlignment = Alignment.Center
-        ) {
-            val circleMod = Modifier
-                .size(26.dp)
-                .scale(if (reducedMotion) 1f else tickScale)
+                .semantics { contentDescription = "Completed ${task.title}" }
+            task.skipped -> Modifier
+                .size(44.dp)
                 .clip(CircleShape)
+                .semantics { contentDescription = "Skipped ${task.title}" }
+            onLockedTap != null -> Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onLockedTap)
+                .semantics { contentDescription = "Complete timer to finish ${task.title}" }
+            else -> Modifier
+                .size(44.dp)
+                .clip(CircleShape)
+                .semantics { contentDescription = "Complete timer to finish ${task.title}" }
+        }
+        Box(modifier = indicatorModifier, contentAlignment = Alignment.Center) {
+            val circleMod = Modifier.size(26.dp).clip(CircleShape)
             when {
                 isTicked -> Box(
                     modifier = circleMod.background(
@@ -776,9 +773,17 @@ fun TaskRow(
                 }
                 else -> Box(
                     modifier = circleMod
-                        .background(MaterialTheme.colorScheme.surfaceContainerLowest, CircleShape)
-                        .border(2.dp, palette.forestStart.copy(alpha = 0.65f), CircleShape)
-                )
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow, CircleShape)
+                        .border(1.5.dp, palette.forestStart.copy(alpha = 0.45f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        Icons.Outlined.Timer,
+                        contentDescription = null,
+                        tint = palette.forestStart.copy(alpha = 0.8f),
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
             }
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -789,11 +794,12 @@ fun TaskRow(
                 textDecoration = if (isTicked) TextDecoration.LineThrough else TextDecoration.None,
                 color = if (isResolvedUi) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
             )
+            val xpReward = Rewards.focus(task.minutes)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("${task.minutes} min · ${task.category}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 if (!isResolvedUi) {
                     Surface(shape = RoundedCornerShape(999.dp), color = palette.xpGoldContainer) {
-                        Text("+${Rewards.task(task.minutes)} XP", Modifier.padding(horizontal = 7.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = palette.xpGoldOnContainer)
+                        Text("+$xpReward XP", Modifier.padding(horizontal = 7.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall, color = palette.xpGoldOnContainer)
                     }
                 } else if (isTicked) {
                     Surface(shape = RoundedCornerShape(999.dp), color = MaterialTheme.colorScheme.primaryContainer) {
@@ -809,7 +815,7 @@ fun TaskRow(
                                 modifier = Modifier.size(12.dp)
                             )
                             Text(
-                                if (task.rewarded || tickedOverride) "Done · +${Rewards.task(task.minutes)} XP" else "Done",
+                                if (task.rewarded) "Done · +$xpReward XP" else "Done",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer
                             )
@@ -817,12 +823,39 @@ fun TaskRow(
                     }
                 }
             }
+            if (!compact && !isResolvedUi) {
+                Text(
+                    "Finish timer to complete",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
             if (!compact) Text(Instant.ofEpochMilli(task.scheduledAt).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("MMM d · h:mm a")),
                 style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (task.skipped) Text("Skipped · no XP", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!compact && task.repeatRule != RepeatRule.NONE.name) Text("${RepeatRule.valueOf(task.repeatRule).label} · ${task.repeatZone}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
         }
-        if (compact) IconButton(onClick = edit) { Icon(Icons.Outlined.ChevronRight, "Edit ${task.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+        if (compact) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (!isResolvedUi) {
+                    Surface(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(Brush.horizontalGradient(listOf(palette.forestStart, palette.forestEnd)), CircleShape)
+                            .clickable(role = Role.Button, onClick = start),
+                        shape = CircleShape,
+                        color = Color.Transparent,
+                        contentColor = Color.White
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(Icons.Outlined.PlayArrow, "Focus on ${task.title}", modifier = Modifier.size(18.dp), tint = Color.White)
+                        }
+                    }
+                }
+                IconButton(onClick = edit) { Icon(Icons.Outlined.ChevronRight, "Edit ${task.title}", tint = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+        }
         else Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             if (!isResolvedUi) {
                 Surface(
