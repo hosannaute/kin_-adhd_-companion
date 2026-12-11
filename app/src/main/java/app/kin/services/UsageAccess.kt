@@ -8,8 +8,9 @@ import android.content.Intent
 import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
+import app.kin.domain.UsageEventCursor
+import app.kin.domain.UsageEventRecord
 import app.kin.domain.UsageSessionTracker
-import kotlin.math.abs
 
 data class LaunchableApp(val packageName: String, val label: String)
 
@@ -31,38 +32,34 @@ object UsageAccess {
         .filter { it.packageName != context.packageName }.distinctBy { it.packageName }.sortedBy { it.label.lowercase() }
 }
 
-/** Queries at most once per service tick (15 seconds); app time, never content/scroll gestures. */
+/** Queries at most once per service tick (~15 seconds); app time, never content/scroll gestures. */
 class UsagePoller(private val context: Context, private val tracker: UsageSessionTracker) {
-    private var wall: Long? = null
-    private var elapsed: Long? = null
-    fun reset() { wall = null; elapsed = null; tracker.reset(SystemClock.elapsedRealtime()) }
+    private val cursor = UsageEventCursor()
+    fun reset() { cursor.reset(SystemClock.elapsedRealtime(), tracker) }
 
     @Suppress("DEPRECATION") // MOVE_* also works on API 26–28; newer ACTIVITY_* names have the same event values.
     fun poll(selected: Set<String>): String? {
         val nowWall = System.currentTimeMillis()
         val nowElapsed = SystemClock.elapsedRealtime()
         if (!UsageAccess.granted(context)) { reset(); return null }
-        val oldWall = wall
-        val oldElapsed = elapsed
-        val clockChanged = oldWall != null && oldElapsed != null &&
-            abs((nowWall - oldWall) - (nowElapsed - oldElapsed)) > 5000
-        if (clockChanged) reset()
-        val initial = wall == null
-        val begin = wall ?: (nowWall - 24 * 60 * 60_000L)
-        val events = context.getSystemService(UsageStatsManager::class.java).queryEvents(begin, nowWall)
-            ?: run { reset(); return null }
-        val event = UsageEvents.Event()
-        while (events.hasNextEvent()) {
-            events.getNextEvent(event)
-            // On first use infer the foreground app, but start counting only from now.
-            val at = if (initial) nowElapsed else
-                nowElapsed - (nowWall - event.timeStamp).coerceIn(0, nowWall - begin)
-            when (event.eventType) {
-                UsageEvents.Event.MOVE_TO_FOREGROUND -> event.packageName?.let { tracker.foreground(it, at) }
-                UsageEvents.Event.MOVE_TO_BACKGROUND -> event.packageName?.let { tracker.background(it, at) }
+        val (begin, initial) = cursor.queryWindow(nowWall, nowElapsed, tracker)
+        val rawEvents = context.getSystemService(UsageStatsManager::class.java).queryEvents(begin, nowWall)
+        val records = rawEvents?.let { events ->
+            buildList {
+                val event = UsageEvents.Event()
+                while (events.hasNextEvent()) {
+                    events.getNextEvent(event)
+                    val pkg = event.packageName ?: continue
+                    when (event.eventType) {
+                        UsageEvents.Event.MOVE_TO_FOREGROUND ->
+                            add(UsageEventRecord(event.timeStamp, true, pkg, event.className))
+                        UsageEvents.Event.MOVE_TO_BACKGROUND ->
+                            add(UsageEventRecord(event.timeStamp, false, pkg, event.className))
+                    }
+                }
             }
         }
-        wall = nowWall; elapsed = nowElapsed
+        cursor.consume(records, nowWall, nowElapsed, begin, initial, tracker)
         return tracker.prompt(nowElapsed, selected)
     }
 }
