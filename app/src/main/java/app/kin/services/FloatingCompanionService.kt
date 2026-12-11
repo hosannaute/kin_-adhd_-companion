@@ -136,7 +136,10 @@ class FloatingCompanionService : Service(), LifecycleOwner, SavedStateRegistryOw
                     .collect { tick() }
             }
             scope.launch { while (isActive) { delay(1_500L); tick() } }
-        } else { pausedUntil = 0; tick() }
+        } else {
+            runCatching { startForeground(NOTIFICATION_ID, notification()) }
+            pausedUntil = 0; tick()
+        }
         return START_STICKY
     }
 
@@ -336,7 +339,11 @@ class FloatingCompanionService : Service(), LifecycleOwner, SavedStateRegistryOw
                 status.value = FloatingStatus(message = "Allow display over other apps before starting floating mode.")
                 return false
             }
-            return try { ContextCompat.startForegroundService(context, Intent(context, FloatingCompanionService::class.java)); true }
+            val intent = Intent(context, FloatingCompanionService::class.java)
+            if (status.value.running) {
+                try { context.startService(intent); return true } catch (_: RuntimeException) { }
+            }
+            return try { ContextCompat.startForegroundService(context, intent); true }
             catch (_: RuntimeException) {
                 status.value = FloatingStatus(message = "Android could not start floating mode. Keep KIN open and try again."); false
             }

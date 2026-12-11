@@ -14,6 +14,7 @@ import app.kin.KinApplication
 import app.kin.MainActivity
 import app.kin.data.*
 import app.kin.services.BreakTimerService
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.*
 import org.junit.Assert.*
@@ -122,6 +123,10 @@ class PlannerUiTest {
             compose.onNodeWithContentDescription("Complete timer to finish Water the plants").performScrollTo().performClick()
             expect("Complete the focus timer for \"Water the plants\" to mark it done.")
             assertFalse(app.database.dao().task(taskId)!!.completed)
+            compose.waitUntil(15_000) {
+                compose.onAllNodesWithText("Complete the focus timer for \"Water the plants\" to mark it done.")
+                    .fetchSemanticsNodes(atLeastOneRootRequired = false).isEmpty()
+            }
 
             compose.onNodeWithText("Options for Water the plants").performScrollTo().performClick()
             expect("Start focus")
@@ -132,6 +137,10 @@ class PlannerUiTest {
             val session = app.database.dao().currentFocus()!!
             app.database.dao().updateSession(session.copy(remainingMillis = 1, startedElapsed = SystemClock.elapsedRealtime() - 100))
             compose.waitUntil(20_000) { runBlocking { app.database.dao().task(taskId)!!.completed } }
+            expect("Congratulations!")
+            compose.onNodeWithTag("focus_screen").performScrollToNode(hasText("Stop"))
+            compose.onNodeWithText("Stop").performClick()
+            compose.waitUntil(15_000) { runBlocking { app.completions.flow.first() == 0L } }
 
             compose.onNodeWithText("Tasks", useUnmergedTree = true).performClick()
             expect("Your adventures")

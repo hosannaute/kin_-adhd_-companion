@@ -147,16 +147,17 @@ class BreakCycleTest {
             await { Notifications.allowed(app) }
             shell("input keyevent 4")
         }
-        app.database.dao().currentFocus()?.let { app.repository.stopFocus(it.id) }
-        app.database.dao().currentBreak()?.let { app.breaks.stop(it.id, it.revision) }
-        app.completions.clear()
-        app.stopService(Intent(app, BreakTimerService::class.java)); FloatingCompanionService.stop(app)
         instrumentation.runOnMainSync {
             listOf(Stage.RESUMED, Stage.PAUSED, Stage.STOPPED, Stage.STARTED).flatMap {
                 ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(it).toList()
             }.filterIsInstance<ReminderActivity>().distinct().forEach { it.finish() }
         }
         scenario?.close()
+        scenario = null
+        app.database.dao().currentFocus()?.let { app.repository.stopFocus(it.id) }
+        app.database.dao().currentBreak()?.let { app.breaks.stop(it.id, it.revision) }
+        app.completions.clear()
+        app.stopService(Intent(app, BreakTimerService::class.java)); FloatingCompanionService.stop(app)
         if (automation.rootInActiveWindow?.packageName == app.packageName + ".test") shell("input keyevent 4")
         await { !BreakTimerService.status.value.running && !BreakPromptVisibility.visible.value }
         appOp("SYSTEM_ALERT_WINDOW", if (hadOverlay) "allow" else "default")

@@ -93,6 +93,12 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
             }.getOrNull()
         }
     }
+    private fun currentNotification(): Notification = when {
+        current != null -> BreakNotifications.foreground(this, current, remaining, pref ?: UserPreferences())
+        focus != null -> FocusTimerNotifications.foreground(this, focus!!, remaining, focusPauseRemaining)
+        else -> BreakNotifications.foreground(this, null)
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         lastStartId = startId
         if (intent?.action == "app.kin.REVEAL_TIMER") {
@@ -127,6 +133,9 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
                 ) { _, _, _ -> Unit }.collect { tick() }
             }
             scope.launch { while (isActive) { tick(); delay(500) } }
+        } else {
+            runCatching { startForeground(BreakNotifications.FOREGROUND_ID, currentNotification()) }
+            notificationKey = ""
         }
         return START_STICKY
     }
@@ -603,11 +612,17 @@ class BreakTimerService : Service(), LifecycleOwner, SavedStateRegistryOwner {
     override fun onBind(intent: Intent?) = null
     companion object {
         val status = MutableStateFlow(BreakTimerStatus())
+        private fun launch(context: Context, intent: Intent) {
+            if (status.value.running) {
+                try { context.startService(intent); return } catch (_: RuntimeException) { }
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
         fun reveal(context: Context): Boolean = try {
-            ContextCompat.startForegroundService(context, Intent(context, BreakTimerService::class.java).setAction("app.kin.REVEAL_TIMER")); true
+            launch(context, Intent(context, BreakTimerService::class.java).setAction("app.kin.REVEAL_TIMER")); true
         } catch (_: RuntimeException) { status.value = BreakTimerStatus(message = "Reopen the active timer to recover its window."); false }
         fun start(context: Context): Boolean = try {
-            ContextCompat.startForegroundService(context, Intent(context, BreakTimerService::class.java)); true
+            launch(context, Intent(context, BreakTimerService::class.java)); true
         } catch (_: RuntimeException) { status.value = BreakTimerStatus(message = "Android blocked the background timer. Reopen KIN to recover it."); false }
     }
 }
